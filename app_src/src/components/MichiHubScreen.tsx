@@ -103,6 +103,7 @@ export const MichiHubScreen: React.FC<MichiHubScreenProps> = ({
   const [isJumping, setIsJumping] = useState(false);
   const [activeRec, setActiveRec] = useState<any>(null);
   const activeRecRef = useRef<any>(null);
+  const textInputRef = useRef<HTMLInputElement>(null);
   const [isSpeaking, setIsSpeaking] = useState(false);
   const isSpeakingRef = useRef(false);
 
@@ -406,9 +407,16 @@ export const MichiHubScreen: React.FC<MichiHubScreenProps> = ({
     }
 
     try {
-      window.speechSynthesis.cancel();
+      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+        if (window.speechSynthesis.speaking) {
+          window.speechSynthesis.cancel();
+        }
+        if (window.speechSynthesis.paused) {
+          window.speechSynthesis.resume();
+        }
+      }
       const utterance = new SpeechSynthesisUtterance(cleanSpoken);
-      utterance.lang = 'es-PE';
+      utterance.lang = 'es-ES';
 
       let resumeTimer: any = null;
 
@@ -517,11 +525,14 @@ export const MichiHubScreen: React.FC<MichiHubScreenProps> = ({
 
       if (voiceToUse) {
         utterance.voice = voiceToUse;
+        utterance.lang = voiceToUse.lang || 'es-ES';
         // Si es una voz Natural/Online de Azure, mantener pitch en 1.0 para conservar su timbre humano de estudio
         if (/natural|online|neural/i.test(voiceToUse.name) && (voiceStyle === 'energico' || voiceStyle === 'dulce')) {
           chosenPitch = 1.0;
           chosenRate = 1.0;
         }
+      } else {
+        utterance.lang = 'es-ES';
       }
 
       utterance.pitch = chosenPitch;
@@ -764,10 +775,9 @@ export const MichiHubScreen: React.FC<MichiHubScreenProps> = ({
       (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
 
     if (!SpeechRec) {
-      setMicNotice(
-        'Tu navegador actual no soporta reconocimiento de voz continuo (común en webviews de WhatsApp/iPhone). ¡Puedes escribir en el campo de texto o tocar las preguntas rápidas abajo!'
-      );
+      setMicNotice('KEYBOARD_DICTATION');
       setShowKeyboardInput(true);
+      setTimeout(() => textInputRef.current?.focus(), 150);
       return;
     }
 
@@ -823,12 +833,13 @@ export const MichiHubScreen: React.FC<MichiHubScreenProps> = ({
       rec.onerror = (e: any) => {
         console.warn('SpeechRecognition error:', e.error);
         if (e.error === 'not-allowed' || e.error === 'service-not-allowed') {
-          setMicNotice('PERMISSION_BLOCKED');
+          // En móviles donde Google Speech no está soportado (Huawei/Honor/iOS webview) o fue bloqueado,
+          // cambiamos limpiamente al modo dictado por teclado del celular sin mostrar errores
+          setMicNotice('KEYBOARD_DICTATION');
           setShowKeyboardInput(true);
+          setTimeout(() => textInputRef.current?.focus(), 150);
         } else if (e.error === 'network') {
-          setMicNotice(
-            'Error de conexión de voz. Te recomendamos usar Google Chrome o escribir tu mensaje directamente.'
-          );
+          setMicNotice('Error de conexión de voz. Puedes usar el teclado para dictar o escribir.');
           setShowKeyboardInput(true);
         } else if (e.error === 'no-speech') {
           // No se detectó habla, cerramos sin mostrar alerta de error
@@ -849,14 +860,9 @@ export const MichiHubScreen: React.FC<MichiHubScreenProps> = ({
       console.error('Error starting SpeechRec:', err);
       setIsListening(false);
       activeRecRef.current = null;
-      if (err?.name === 'NotAllowedError' || err?.message?.includes('not allowed')) {
-        setMicNotice('PERMISSION_BLOCKED');
-      } else {
-        setMicNotice(
-          'No se pudo activar el micrófono en este dispositivo. Puedes escribir tu pedido o usar los botones rápidos.'
-        );
-      }
+      setMicNotice('KEYBOARD_DICTATION');
       setShowKeyboardInput(true);
+      setTimeout(() => textInputRef.current?.focus(), 150);
     }
   };
 
@@ -1136,29 +1142,45 @@ export const MichiHubScreen: React.FC<MichiHubScreenProps> = ({
                 </div>
               </div>
 
-              {/* Botón Principal de Micrófono para Hablar Continuo */}
+              {/* Botones de Entrada por Voz y Dictado de Celular */}
               <div className="pt-2 max-w-md mx-auto space-y-3">
-                <button
-                  type="button"
-                  onClick={toggleListening}
-                  className={`w-full inline-flex items-center justify-center gap-3 px-6 py-4 rounded-2xl text-sm font-bold text-white shadow-lg transition-all min-h-[52px] ${
-                    isListening
-                      ? 'bg-red-600 hover:bg-red-700 ring-4 ring-red-400/40 animate-pulse'
-                      : 'bg-[#9E3304] hover:bg-[#822802] ring-2 ring-amber-500/30'
-                  }`}
-                >
-                  {isListening ? (
-                    <>
-                      <MicOff className="w-5 h-5 animate-spin" />
-                      <span>🔴 Escuchando en vivo... (Toca para detener)</span>
-                    </>
-                  ) : (
-                    <>
-                      <Mic className="w-5 h-5" />
-                      <span>🎙️ Hablar con {config.name}</span>
-                    </>
-                  )}
-                </button>
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    onClick={toggleListening}
+                    className={`flex-1 inline-flex items-center justify-center gap-2 px-4 py-3.5 rounded-2xl text-xs sm:text-sm font-bold text-white shadow-lg transition-all min-h-[50px] ${
+                      isListening
+                        ? 'bg-red-600 hover:bg-red-700 ring-4 ring-red-400/40 animate-pulse'
+                        : 'bg-[#9E3304] hover:bg-[#822802] ring-2 ring-amber-500/30'
+                    }`}
+                  >
+                    {isListening ? (
+                      <>
+                        <MicOff className="w-4 h-4 animate-spin" />
+                        <span>🔴 Escuchando... (Toca para parar)</span>
+                      </>
+                    ) : (
+                      <>
+                        <Mic className="w-4 h-4" />
+                        <span>🎙️ Hablar con {config.name}</span>
+                      </>
+                    )}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMicNotice('KEYBOARD_DICTATION');
+                      setShowKeyboardInput(true);
+                      setTimeout(() => textInputRef.current?.focus(), 100);
+                    }}
+                    className="px-4 py-3.5 rounded-2xl border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-800 text-stone-700 dark:text-stone-200 hover:bg-stone-50 dark:hover:bg-stone-700 text-xs font-bold shadow-sm transition-all flex items-center justify-center gap-1.5 shrink-0 min-h-[50px]"
+                    title="Dictar con el micrófono del teclado de tu celular"
+                  >
+                    <Keyboard className="w-4 h-4 text-[#9E3304] dark:text-amber-400" />
+                    <span>Dictar</span>
+                  </button>
+                </div>
 
                 {isListening && (
                   <div className="text-xs font-mono font-bold text-red-600 dark:text-red-400">
@@ -1166,47 +1188,26 @@ export const MichiHubScreen: React.FC<MichiHubScreenProps> = ({
                   </div>
                 )}
 
-                {/* Aviso amigable si el navegador no permite el micrófono */}
+                {/* Notificación limpia de Dictado Móvil sin bloqueos */}
                 {micNotice && (
-                  micNotice === 'PERMISSION_BLOCKED' ? (
-                    <div className="p-4 rounded-2xl bg-amber-50 dark:bg-amber-950/60 border-2 border-amber-400 dark:border-amber-600/70 text-left space-y-2.5 animate-in fade-in shadow-md">
-                      <div className="flex items-center gap-2 text-amber-950 dark:text-amber-200 font-extrabold text-xs">
-                        <span className="text-base">🔓</span>
-                        <span>Micrófono bloqueado en este celular</span>
+                  <div className="p-3.5 rounded-2xl bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-700/60 text-amber-950 dark:text-amber-200 text-xs text-left space-y-1.5 animate-in fade-in shadow-sm">
+                    <div className="flex items-center justify-between">
+                      <div className="flex items-center gap-2 font-bold">
+                        <span className="text-base">🎙️</span>
+                        <span>¡Habla usando el micrófono de tu celular!</span>
                       </div>
-                      <div className="text-[11px] text-stone-700 dark:text-stone-300 space-y-1.5 leading-relaxed bg-white/80 dark:bg-stone-900/80 p-3 rounded-xl border border-amber-200 dark:border-amber-900/50">
-                        <div className="font-bold text-amber-900 dark:text-amber-300">
-                          Cómo activarlo en 3 pasos:
-                        </div>
-                        <ol className="list-decimal list-inside space-y-1">
-                          <li>Toca el ícono del <strong>candado 🔒</strong> o <strong>ajustes</strong> arriba a la izquierda del link web.</li>
-                          <li>Entra a <strong>"Permisos"</strong> y activa el <strong>Micrófono</strong> a <em>"Permitir"</em>.</li>
-                          <li>Toca el botón naranja de abajo para recargar y ¡listo!</li>
-                        </ol>
-                      </div>
-                      <div className="flex flex-col sm:flex-row gap-2 pt-1">
-                        <button
-                          type="button"
-                          onClick={() => window.location.reload()}
-                          className="py-2.5 px-4 rounded-xl bg-[#9E3304] hover:bg-[#822802] text-white font-bold text-xs text-center shadow transition-all flex items-center justify-center gap-1.5"
-                        >
-                          <span>🔄 Recargar página ahora</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setMicNotice(null)}
-                          className="py-2 px-3 rounded-xl bg-stone-200 dark:bg-stone-800 text-stone-700 dark:text-stone-300 text-xs font-semibold text-center hover:bg-stone-300"
-                        >
-                          Cerrar aviso
-                        </button>
-                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setMicNotice(null)}
+                        className="text-stone-400 hover:text-stone-600 dark:hover:text-stone-200 text-xs px-1.5 py-0.5 rounded-lg bg-black/5"
+                      >
+                        ✕
+                      </button>
                     </div>
-                  ) : (
-                    <div className="p-3 rounded-2xl bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-800 text-amber-800 dark:text-amber-200 text-xs text-left flex items-start gap-2 animate-in fade-in">
-                      <span className="text-base shrink-0">💡</span>
-                      <span className="leading-snug">{micNotice}</span>
-                    </div>
-                  )
+                    <p className="text-[11px] text-stone-600 dark:text-stone-300 leading-snug">
+                      Toca el <strong>micrófono de tu teclado 🎙️</strong> para hablar, o toca cualquiera de las <strong>preguntas rápidas abajo</strong> para que {config.name} te responda en voz alta.
+                    </p>
+                  </div>
                 )}
 
                 {/* Entrada de Texto Permanente (Chat Directo con Michi) */}
@@ -1221,6 +1222,7 @@ export const MichiHubScreen: React.FC<MichiHubScreenProps> = ({
                   className="flex items-center gap-2 pt-1"
                 >
                   <input
+                    ref={textInputRef}
                     type="text"
                     value={keyboardText}
                     onChange={(e) => setKeyboardText(e.target.value)}
