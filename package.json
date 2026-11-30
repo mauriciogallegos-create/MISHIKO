@@ -1,0 +1,9 @@
+{
+  "name": "mishiko",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "build": "npm --prefix app_src run build",
+    "install": "npm --prefix app_src install"
+  }
+}
