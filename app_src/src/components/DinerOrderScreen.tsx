@@ -597,7 +597,7 @@ export const DinerOrderScreen: React.FC<DinerOrderScreenProps> = ({
                 </div>
                 {/* Real High-Resolution Scannable QR Component */}
                 <QRCodeImage
-                  value={`http://localhost:8080/menu.html?restaurantId=1&mesa=${activeOrder.tableNumber}&orden=${activeOrder.id}`}
+                  value={`http://192.168.100.130:8080/#pago?mesa=${activeOrder.tableNumber}&orden=${encodeURIComponent(activeOrder.id)}&total=${totalAmount.toFixed(2)}&restaurante=${encodeURIComponent('MISHIKO Bistro')}`}
                   size={84}
                   caption={`MESA #${activeOrder.tableNumber}`}
                   alt={`QR Comanda ${activeOrder.id}`}
@@ -737,7 +737,7 @@ export const DinerOrderScreen: React.FC<DinerOrderScreenProps> = ({
 
               <div className="border-t border-dashed border-stone-300 dark:border-stone-700 pt-3 flex flex-col items-center justify-center space-y-1.5 text-center">
                 <QRCodeImage
-                  value={`http://localhost:8080/menu.html?restaurantId=1&mesa=${activeOrder.tableNumber}&orden=${activeOrder.id}`}
+                  value={`http://192.168.100.130:8080/#pago?mesa=${activeOrder.tableNumber}&orden=${encodeURIComponent(activeOrder.id)}&total=${totalAmount.toFixed(2)}&restaurante=${encodeURIComponent('MISHIKO Bistro')}`}
                   size={100}
                 />
                 <div className="text-[10px] text-stone-500">

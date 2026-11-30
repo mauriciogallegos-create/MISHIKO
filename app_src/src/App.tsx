@@ -12,6 +12,7 @@ import {
   UtensilsCrossed,
 } from 'lucide-react';
 import { AdminCatalogView } from './components/AdminCatalogView';
+import { YapePaymentScreen } from './components/YapePaymentScreen';
 import { AdminKdsView } from './components/AdminKdsView';
 import { AdminSecurityView } from './components/AdminSecurityView';
 import { AdminTablesView } from './components/AdminTablesView';
@@ -45,7 +46,7 @@ import {
   WorkspaceMode,
 } from './types/mishiko';
 
-export default function App() {
+function MainApp() {
   const [workspaceMode, setWorkspaceMode] = useState<WorkspaceMode>('diner');
   const [dinerTab, setDinerTab] = useState<DinerTab>('menu');
   const [michiSubView, setMichiSubView] = useState<'voz' | 'apariencia' | 'gestos'>('voz');
@@ -873,4 +874,18 @@ export default function App() {
       )}
     </div>
   );
+}
+
+export default function App() {
+  const [hashRoute, setHashRoute] = useState(() =>
+    typeof window !== 'undefined' ? window.location.hash.startsWith('#pago') : false
+  );
+
+  useEffect(() => {
+    const onHash = () => setHashRoute(window.location.hash.startsWith('#pago'));
+    window.addEventListener('hashchange', onHash);
+    return () => window.removeEventListener('hashchange', onHash);
+  }, []);
+
+  return hashRoute ? <YapePaymentScreen /> : <MainApp />;
 }
