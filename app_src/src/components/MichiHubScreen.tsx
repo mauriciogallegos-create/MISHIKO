@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowRight,
   Check,
@@ -100,7 +100,9 @@ export const MichiHubScreen: React.FC<MichiHubScreenProps> = ({
   const [michiPose, setMichiPose] = useState<MichiPoseType>('saludo');
   const [isJumping, setIsJumping] = useState(false);
   const [activeRec, setActiveRec] = useState<any>(null);
+  const activeRecRef = useRef<any>(null);
   const [isSpeaking, setIsSpeaking] = useState(false);
+  const isSpeakingRef = useRef(false);
 
   const stopSpeaking = () => {
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
@@ -108,7 +110,9 @@ export const MichiHubScreen: React.FC<MichiHubScreenProps> = ({
         window.speechSynthesis.cancel();
       } catch (_) {}
     }
+    (window as any).__michiActiveUtterance = null;
     setIsSpeaking(false);
+    isSpeakingRef.current = false;
   };
 
   // Voces del sistema
@@ -157,15 +161,30 @@ export const MichiHubScreen: React.FC<MichiHubScreenProps> = ({
       const available = spanish.length > 0 ? spanish : allVoices;
       setSystemVoices(available);
 
-      // Priorizar automáticamente la voz humana más realista (Online / Natural / Neural de Microsoft / Google)
+      // Priorizar automáticamente la voz humana más realista y acorde al género
       const isHembra = catGender === 'hembra';
       const best = isHembra
-        ? available.find((v) => /natural|online|neural/i.test(v.name) && /(salma|dalia|elvira|paulina|female|mujer)/i.test(v.name))
-          || available.find((v) => /natural|online|neural/i.test(v.name))
-          || available.find((v) => /google/i.test(v.name))
-        : available.find((v) => /natural|online|neural/i.test(v.name) && /(jorge|alvaro|enrique|male|hombre)/i.test(v.name))
-          || available.find((v) => /natural|online|neural/i.test(v.name))
-          || available.find((v) => /google/i.test(v.name));
+        ? available.find((v) =>
+            /natural|online|neural/i.test(v.name) &&
+            /(salma|dalia|elvira|paulina|elena|sabina|helena|laura|monica|paloma|carmen|marta|conchita|lucia|victoria|female|mujer)/i.test(v.name)
+          )
+          || available.find((v) =>
+            /(salma|dalia|elvira|paulina|elena|sabina|helena|laura|monica|paloma|carmen|marta|conchita|lucia|victoria|female|mujer)/i.test(v.name)
+          )
+          || available.find((v) =>
+            v.lang.toLowerCase().startsWith('es') &&
+            !/(jorge|alvaro|raul|pablo|enrique|diego|carlos|pedro|mateo|male|hombre|david|julio)/i.test(v.name)
+          )
+          || available.find((v) => v.lang.toLowerCase().startsWith('es'))
+        : available.find((v) =>
+            /natural|online|neural/i.test(v.name) &&
+            /(jorge|alvaro|enrique|male|hombre)/i.test(v.name)
+          )
+          || available.find((v) =>
+            /(jorge|alvaro|raul|pablo|enrique|diego|carlos|pedro|mateo|male|hombre)/i.test(v.name) &&
+            v.lang.toLowerCase().startsWith('es')
+          )
+          || available.find((v) => v.lang.toLowerCase().startsWith('es'));
 
       if (best) {
         setSelectedVoiceName(best.name);
@@ -389,9 +408,38 @@ export const MichiHubScreen: React.FC<MichiHubScreenProps> = ({
       const utterance = new SpeechSynthesisUtterance(cleanSpoken);
       utterance.lang = 'es-PE';
 
-      utterance.onstart = () => setIsSpeaking(true);
-      utterance.onend = () => setIsSpeaking(false);
-      utterance.onerror = () => setIsSpeaking(false);
+      let resumeTimer: any = null;
+
+      utterance.onstart = () => {
+        setIsSpeaking(true);
+        isSpeakingRef.current = true;
+        resumeTimer = setInterval(() => {
+          if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+            if (!window.speechSynthesis.speaking) {
+              clearInterval(resumeTimer);
+            } else {
+              window.speechSynthesis.pause();
+              window.speechSynthesis.resume();
+            }
+          }
+        }, 5000);
+      };
+
+      utterance.onend = () => {
+        if (resumeTimer) clearInterval(resumeTimer);
+        (window as any).__michiActiveUtterance = null;
+        setIsSpeaking(false);
+        isSpeakingRef.current = false;
+      };
+
+      utterance.onerror = () => {
+        if (resumeTimer) clearInterval(resumeTimer);
+        (window as any).__michiActiveUtterance = null;
+        setIsSpeaking(false);
+        isSpeakingRef.current = false;
+      };
+
+      (window as any).__michiActiveUtterance = utterance;
 
       // Ritmo y tono base en 1.0 para voz normal, limpia y seria
       const voiceStyle = overrideStyle || config.voiceType || (catGender === 'hembra' ? 'dulce' : 'energico');
@@ -420,28 +468,48 @@ export const MichiHubScreen: React.FC<MichiHubScreenProps> = ({
         chosenRate = 1.0;
       }
 
-      // Selección de la voz más realista y humana disponible
+      // Selección de la voz más realista y humana disponible respetando el género
       let voiceToUse: SpeechSynthesisVoice | null = null;
-      if (selectedVoiceName && systemVoices.length > 0) {
-        voiceToUse = systemVoices.find((v) => v.name === selectedVoiceName) || null;
-      }
-      if (!voiceToUse && systemVoices.length > 0) {
-        if (catGender === 'hembra' || voiceStyle === 'dulce' || voiceStyle === 'anime-kawaii' || voiceStyle === 'chibi') {
-          // Prioridad 1: Voces Humanas Neurales de Microsoft Azure / Edge (Salma, Dalia, Elvira)
+      const isHembra = catGender === 'hembra' || voiceStyle === 'dulce' || voiceStyle === 'anime-kawaii' || voiceStyle === 'chibi';
+
+      if (isHembra) {
+        // Michita: priorizar voces estrictamente femeninas en español
+        if (selectedVoiceName && systemVoices.length > 0) {
+          const matched = systemVoices.find((v) => v.name === selectedVoiceName);
+          if (matched && !/(jorge|alvaro|raul|pablo|enrique|diego|carlos|pedro|mateo|male|hombre|david|julio)/i.test(matched.name)) {
+            voiceToUse = matched;
+          }
+        }
+        if (!voiceToUse && systemVoices.length > 0) {
           voiceToUse = systemVoices.find((v) =>
-            /natural|online|neural/i.test(v.name) && /(salma|dalia|elvira|female|mujer)/i.test(v.name)
-          ) || systemVoices.find((v) => /natural|online|neural/i.test(v.name))
-            || systemVoices.find((v) => /google/i.test(v.name))
-            || systemVoices.find((v) => /(sabina|helena|laura|paulina|monica|paloma|elena|carmen|marta|conchita|lucia|female|mujer|maria)/i.test(v.name) && v.lang.startsWith('es'))
-            || systemVoices.find((v) => v.lang.startsWith('es')) || null;
+            /(salma|dalia|elvira|paulina|elena|sabina|helena|laura|monica|paloma|carmen|marta|conchita|lucia|victoria|female|mujer)/i.test(v.name)
+          ) || systemVoices.find((v) =>
+            v.lang.toLowerCase().startsWith('es') && !/(jorge|alvaro|raul|pablo|enrique|diego|carlos|pedro|mateo|male|hombre|david|julio)/i.test(v.name)
+          ) || systemVoices.find((v) => v.lang.toLowerCase().startsWith('es')) || null;
+        }
+
+        if (voiceToUse) {
+          utterance.voice = voiceToUse;
+          if (!/salma|dalia|elvira|sabina|helena|laura/i.test(voiceToUse.name)) {
+            chosenPitch = Math.max(chosenPitch, 1.25);
+          }
         } else {
-          // Prioridad 1: Voces Humanas Neurales de Microsoft Azure / Edge (Jorge, Alvaro)
+          chosenPitch = Math.max(chosenPitch, 1.30);
+        }
+      } else {
+        // Michi: Voces masculinas
+        if (selectedVoiceName && systemVoices.length > 0) {
+          voiceToUse = systemVoices.find((v) => v.name === selectedVoiceName) || null;
+        }
+        if (!voiceToUse && systemVoices.length > 0) {
           voiceToUse = systemVoices.find((v) =>
-            /natural|online|neural/i.test(v.name) && /(jorge|alvaro|male|hombre)/i.test(v.name)
-          ) || systemVoices.find((v) => /natural|online|neural/i.test(v.name))
-            || systemVoices.find((v) => /google/i.test(v.name))
-            || systemVoices.find((v) => /(jorge|alvaro|raul|pablo|enrique|diego|carlos|pedro|mateo|male|hombre)/i.test(v.name) && v.lang.startsWith('es'))
-            || systemVoices.find((v) => v.lang.startsWith('es')) || null;
+            /natural|online|neural/i.test(v.name) && /(jorge|alvaro|enrique|male|hombre)/i.test(v.name)
+          ) || systemVoices.find((v) =>
+            /(jorge|alvaro|raul|pablo|enrique|diego|carlos|pedro|mateo|male|hombre)/i.test(v.name) && v.lang.toLowerCase().startsWith('es')
+          ) || systemVoices.find((v) => v.lang.toLowerCase().startsWith('es')) || null;
+        }
+        if (voiceToUse) {
+          utterance.voice = voiceToUse;
         }
       }
 
@@ -572,13 +640,31 @@ export const MichiHubScreen: React.FC<MichiHubScreenProps> = ({
       return;
     }
 
-    // 2. Estado de la comida / ¿Qué comida está lista? / ¿Ya está mi comida?
-    if (/(estado|comida|ya salio|ya salieron|salio|salieron|listo|lista|listos|listas|cuanto falta|demora|cocina|ya esta|ya estaban|como va)/i.test(text)) {
-      handleFoodStatusQuery();
+    // 2. Recomendación para la noche / cena (Lógica gastronómica nocturna)
+    if (/(noche|cenar|cena|para la noche|en la noche|de noche|para cenar)/i.test(text)) {
+      const resp = catGender === 'hembra'
+        ? `¡Miau! Para la noche te recomiendo nuestra cena reconfortante y ligera 🌙: un Ramen Tonkotsu o Ramen Criollo bien calientito, acompañado de unas Gyozas de Cerdo al vapor con salsa ponzu y un Té Verde Jazmín. ¡Es una cena deliciosa y de fácil digestión para descansar rico! 🍜✨`
+        : `Para la noche te recomiendo la cena perfecta 🌙: un Ramen Tonkotsu calientito con panceta chashu o Ramen Criollo, unas Gyozas de Cerdo al vapor con salsa ponzu y una infusión digestiva de Té Verde Jazmín. ¡Cae súper bien y reconforta la noche! 🥢🍜`;
+      setAssistantReply(resp);
+      setMichiPose('satisfecho');
+      speakLine(resp);
+      addChatMessage('michi', resp);
       return;
     }
 
-    // 3. Recomendación de bebidas según el clima
+    // 3. Recomendación para el almuerzo / día / apetito fuerte
+    if (/(almuerzo|almorzar|para el almuerzo|dia|día|mediodia|mediodía)/i.test(text)) {
+      const resp = catGender === 'hembra'
+        ? `¡Para el almuerzo te recomiendo nuestra Michi Smash Burger Doble o un Wagyu Ishiyaki a la piedra bien jugoso 🍔🔥! Y para refrescarte, una Limonada de Hierbabuena Frozen. ¡Quedarás fascinado!`
+        : `Para el almuerzo te recomiendo la Michi Smash Burger Doble con papas crocantes o el Wagyu Ishiyaki a la piedra caliente con arroz gohan 🍔🔥, acompañado de una Limonada Frozen.`;
+      setAssistantReply(resp);
+      setMichiPose('saludo');
+      speakLine(resp);
+      addChatMessage('michi', resp);
+      return;
+    }
+
+    // 4. Recomendación de bebidas según el clima
     if (/(clima|calor|frío|frio|sed|bebida|bebidas|refresco|tomar|coctel|cóctel|trago)/i.test(text)) {
       const resp = catGender === 'hembra'
         ? `¡Para el calor te recomiendo nuestra Limonada de Hierbabuena Frozen bien fría o el Pisco Dragon Sour de autor! Si es de noche o hace frío, el Té Verde Jazmín o un Ramen Criollo caliente te sentarán genial ☀️🍹`
@@ -590,13 +676,21 @@ export const MichiHubScreen: React.FC<MichiHubScreenProps> = ({
       return;
     }
 
-    // 4. Recomendaciones generales / sommelier
-    if (/(recomiend|sugi|especial|popular|favorito|bueno|rico|carta|chef)/i.test(text)) {
-      const resp = `¡Nuestra gran recomendación es la Michi Smash Burger Doble y el Ramen Tonkotsu Black Garlic! De entrada unas Gyozas de Cerdo al vapor con salsa ponzu. ¡Son lo más pedido de la casa! 🍽️`;
+    // 5. Recomendaciones generales / sommelier
+    if (/(recomiend|sugi|especial|popular|favorito|bueno|rico|carta|chef|que pido|que comer|que me recomiendas|opcion|opción)/i.test(text)) {
+      const resp = catGender === 'hembra'
+        ? `¡Nuestra gran recomendación es el Ramen Tonkotsu Black Garlic y las Gyozas de Cerdo al vapor con salsa ponzu 🥟🍜! De beber, la Limonada Frozen o el Pisco Dragon Sour. ¡Son los favoritos de MISHIKO! 💖`
+        : `¡Nuestra gran recomendación es la Michi Smash Burger Doble y el Ramen Tonkotsu Black Garlic 🍔🍜! De entrada unas Gyozas de Cerdo al vapor con salsa ponzu. ¡Son lo más pedido de la casa! 🍽️`;
       setAssistantReply(resp);
       setMichiPose('saludo');
       speakLine(resp);
       addChatMessage('michi', resp);
+      return;
+    }
+
+    // 6. Estado de la comida en cocina (consultas específicas de estado o demora)
+    if (/(estado de (la|mi) comida|ya salio|ya salieron|salio mi comida|salieron mis platos|cuanto falta|como va mi pedido|como va la comanda|demora mi pedido|esta lista mi comida|esta lista la comida|ya esta lista|ya estan listos)/i.test(text)) {
+      handleFoodStatusQuery();
       return;
     }
 
@@ -679,7 +773,6 @@ export const MichiHubScreen: React.FC<MichiHubScreenProps> = ({
       rec.interimResults = true;
 
       rec.onstart = () => {
-        stopSpeaking();
         setIsListening(true);
         setSecondsListening(0);
       };
@@ -687,7 +780,11 @@ export const MichiHubScreen: React.FC<MichiHubScreenProps> = ({
       let timer: any = null;
 
       rec.onresult = (event: any) => {
-        stopSpeaking(); // Si el comensal empieza a hablar, silenciar a Michi al instante
+        // Si Michi está hablando a través del altavoz, IGNORAR lo que el micrófono escucha de su propia voz
+        // para que no se auto-interrumpa ni se corte.
+        if (isSpeakingRef.current) {
+          return;
+        }
 
         let currentTranscript = '';
         for (let i = event.resultIndex; i < event.results.length; ++i) {
@@ -715,16 +812,23 @@ export const MichiHubScreen: React.FC<MichiHubScreenProps> = ({
 
       rec.onend = () => {
         setIsListening(false);
+        activeRecRef.current = null;
       };
 
       rec.start();
       setActiveRec(rec);
+      activeRecRef.current = rec;
     } catch {
       setIsListening(false);
+      activeRecRef.current = null;
     }
   };
 
   const stopListening = () => {
+    if (activeRecRef.current) {
+      try { activeRecRef.current.stop(); } catch (_) {}
+      activeRecRef.current = null;
+    }
     if (activeRec) {
       try { activeRec.stop(); } catch (_) {}
     }
