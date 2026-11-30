@@ -753,7 +753,7 @@ export const MichiHubScreen: React.FC<MichiHubScreenProps> = ({
   };
 
   // Control del micrófono (Compatible con móviles, navegadores externos y desktop)
-  const startListening = async () => {
+  const startListening = () => {
     stopSpeaking();
     setMicNotice(null);
 
@@ -771,31 +771,19 @@ export const MichiHubScreen: React.FC<MichiHubScreenProps> = ({
       return;
     }
 
-    // Solicitar permiso explícito al navegador si está disponible
-    if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
-      try {
-        await navigator.mediaDevices.getUserMedia({ audio: true });
-      } catch (err: any) {
-        if (err.name === 'NotAllowedError' || err.name === 'PermissionDeniedError') {
-          setMicNotice(
-            '⚠️ Permiso de micrófono bloqueado. Para hablar, habilita el micrófono en los ajustes de tu navegador o escribe tu pedido abajo.'
-          );
-          setShowKeyboardInput(true);
-          return;
-        }
-      }
-    }
-
     try {
       if (activeRecRef.current) {
-        try { activeRecRef.current.stop(); } catch (_) {}
+        try { activeRecRef.current.abort(); } catch (_) {}
       }
 
       const rec = new SpeechRec();
-      rec.lang = 'es-PE';
-      // En móviles Android/iOS, continuous: false es obligatorio para evitar abortos instantáneos
+      rec.lang = typeof navigator !== 'undefined' && navigator.language?.startsWith('es')
+        ? navigator.language
+        : 'es-PE';
+      // En móviles Android/iOS, continuous: false permite cerrar limpiamente y procesar sin colgar el audio
       rec.continuous = !isMobile;
       rec.interimResults = true;
+      rec.maxAlternatives = 1;
 
       rec.onstart = () => {
         setIsListening(true);
@@ -835,15 +823,15 @@ export const MichiHubScreen: React.FC<MichiHubScreenProps> = ({
       rec.onerror = (e: any) => {
         console.warn('SpeechRecognition error:', e.error);
         if (e.error === 'not-allowed' || e.error === 'service-not-allowed') {
-          setMicNotice(
-            '⚠️ Permiso de micrófono no otorgado. Toca el candado en tu navegador para permitir el micrófono, o escribe en el campo de texto.'
-          );
+          setMicNotice('PERMISSION_BLOCKED');
           setShowKeyboardInput(true);
         } else if (e.error === 'network') {
           setMicNotice(
             'Error de conexión de voz. Te recomendamos usar Google Chrome o escribir tu mensaje directamente.'
           );
           setShowKeyboardInput(true);
+        } else if (e.error === 'no-speech') {
+          // No se detectó habla, cerramos sin mostrar alerta de error
         }
         setIsListening(false);
       };
@@ -853,16 +841,21 @@ export const MichiHubScreen: React.FC<MichiHubScreenProps> = ({
         activeRecRef.current = null;
       };
 
+      // Iniciar de forma directa e inmediata con el gesto de usuario (sin await previo para no perder token de click)
       rec.start();
       setActiveRec(rec);
       activeRecRef.current = rec;
-    } catch (err) {
+    } catch (err: any) {
       console.error('Error starting SpeechRec:', err);
       setIsListening(false);
       activeRecRef.current = null;
-      setMicNotice(
-        'No se pudo activar el micrófono en este dispositivo. Puedes escribir tu pedido o usar los botones rápidos.'
-      );
+      if (err?.name === 'NotAllowedError' || err?.message?.includes('not allowed')) {
+        setMicNotice('PERMISSION_BLOCKED');
+      } else {
+        setMicNotice(
+          'No se pudo activar el micrófono en este dispositivo. Puedes escribir tu pedido o usar los botones rápidos.'
+        );
+      }
       setShowKeyboardInput(true);
     }
   };
@@ -1175,10 +1168,45 @@ export const MichiHubScreen: React.FC<MichiHubScreenProps> = ({
 
                 {/* Aviso amigable si el navegador no permite el micrófono */}
                 {micNotice && (
-                  <div className="p-3 rounded-2xl bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-800 text-amber-800 dark:text-amber-200 text-xs text-left flex items-start gap-2 animate-in fade-in">
-                    <span className="text-base shrink-0">💡</span>
-                    <span className="leading-snug">{micNotice}</span>
-                  </div>
+                  micNotice === 'PERMISSION_BLOCKED' ? (
+                    <div className="p-4 rounded-2xl bg-amber-50 dark:bg-amber-950/60 border-2 border-amber-400 dark:border-amber-600/70 text-left space-y-2.5 animate-in fade-in shadow-md">
+                      <div className="flex items-center gap-2 text-amber-950 dark:text-amber-200 font-extrabold text-xs">
+                        <span className="text-base">🔓</span>
+                        <span>Micrófono bloqueado en este celular</span>
+                      </div>
+                      <div className="text-[11px] text-stone-700 dark:text-stone-300 space-y-1.5 leading-relaxed bg-white/80 dark:bg-stone-900/80 p-3 rounded-xl border border-amber-200 dark:border-amber-900/50">
+                        <div className="font-bold text-amber-900 dark:text-amber-300">
+                          Cómo activarlo en 3 pasos:
+                        </div>
+                        <ol className="list-decimal list-inside space-y-1">
+                          <li>Toca el ícono del <strong>candado 🔒</strong> o <strong>ajustes</strong> arriba a la izquierda del link web.</li>
+                          <li>Entra a <strong>"Permisos"</strong> y activa el <strong>Micrófono</strong> a <em>"Permitir"</em>.</li>
+                          <li>Toca el botón naranja de abajo para recargar y ¡listo!</li>
+                        </ol>
+                      </div>
+                      <div className="flex flex-col sm:flex-row gap-2 pt-1">
+                        <button
+                          type="button"
+                          onClick={() => window.location.reload()}
+                          className="py-2.5 px-4 rounded-xl bg-[#9E3304] hover:bg-[#822802] text-white font-bold text-xs text-center shadow transition-all flex items-center justify-center gap-1.5"
+                        >
+                          <span>🔄 Recargar página ahora</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setMicNotice(null)}
+                          className="py-2 px-3 rounded-xl bg-stone-200 dark:bg-stone-800 text-stone-700 dark:text-stone-300 text-xs font-semibold text-center hover:bg-stone-300"
+                        >
+                          Cerrar aviso
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="p-3 rounded-2xl bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-800 text-amber-800 dark:text-amber-200 text-xs text-left flex items-start gap-2 animate-in fade-in">
+                      <span className="text-base shrink-0">💡</span>
+                      <span className="leading-snug">{micNotice}</span>
+                    </div>
+                  )
                 )}
 
                 {/* Entrada de Texto Permanente (Chat Directo con Michi) */}
