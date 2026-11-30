@@ -59,7 +59,8 @@ public class SecurityConfig {
                 // Rutas públicas para comensales QR y tiempo real SSE
                 .requestMatchers("/auth/**", "/api/auth/**", "/mascota/**", "/api/mascota/**", "/michi/**", "/api/michi/**").permitAll()
                 .requestMatchers(HttpMethod.GET, "/", "/index.html", "/*.html", "/*/*.html", "/css/**", "/js/**", "/assets/**", "/uploads/**", "/src/**",
-                        "/api/*.html", "/api/*/*.html", "/api/css/**", "/api/js/**", "/api/assets/**", "/api/uploads/**", "/api/src/**").permitAll()
+                        "/api/*.html", "/api/*/*.html", "/api/css/**", "/api/js/**", "/api/assets/**", "/api/uploads/**", "/api/src/**",
+                        "/admin/*.html", "/api/admin/*.html", "/cocina/*.html", "/api/cocina/*.html", "/mascota/*.html", "/api/mascota/*.html").permitAll()
                 .requestMatchers(HttpMethod.GET, "/menu/**", "/api/menu/**", "/mesas", "/api/mesas", "/mesas/**", "/api/mesas/**").permitAll()
                 .requestMatchers(HttpMethod.GET, "/productos/**", "/api/productos/**").permitAll()
                 .requestMatchers(HttpMethod.GET, "/categorias/**", "/api/categorias/**").permitAll()
@@ -71,10 +72,10 @@ public class SecurityConfig {
                 .requestMatchers(HttpMethod.POST, "/caja/mesa/*/solicitar-pago", "/api/caja/mesa/*/solicitar-pago").permitAll()
                 .requestMatchers(HttpMethod.POST, "/mesas/*/llamar-mozo", "/api/mesas/*/llamar-mozo").permitAll()
                 .requestMatchers(HttpMethod.GET, "/comprobantes/**", "/api/comprobantes/**").permitAll()
-                // Swagger UI
+                // Swagger UI & H2 Console (públicas para desarrollo y exploración local)
                 .requestMatchers("/swagger-ui/**", "/v3/api-docs/**", "/swagger-ui.html").permitAll()
+                .requestMatchers("/h2-console/**", "/api/h2-console/**").permitAll()
                 // Rutas operativas protegidas por rol
-                .requestMatchers("/h2-console/**", "/api/h2-console/**").hasRole("ADMIN")
                 .requestMatchers("/admin/caja/**", "/api/admin/caja/**").hasAnyRole("PERSONAL", "COCINA", "ADMIN")
                 .requestMatchers(HttpMethod.POST, "/caja/mesa/*/pagar", "/api/caja/mesa/*/pagar").hasAnyRole("PERSONAL", "ADMIN")
                 .requestMatchers("/admin/**", "/api/admin/**").hasAnyRole("ADMIN")

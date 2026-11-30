@@ -108,7 +108,7 @@ public class WebDtoMapper {
                 .descripcion(m.getDescripcion())
                 .capacidad(m.getCapacidad())
                 .disponible(m.getDisponible())
-                .qrUrl("/mesas/" + m.getId() + "/qr")
+                .qrUrl("/api/mesas/" + m.getId() + "/qr")
                 .restauranteId(m.getRestaurante() != null ? m.getRestaurante().getId() : null)
                 .restauranteNombre(m.getRestaurante() != null ? m.getRestaurante().getNombre() : null)
                 .build();
