@@ -4,6 +4,6 @@
   "private": true,
   "scripts": {
     "build": "npm --prefix app_src run build",
-    "install": "npm --prefix app_src install"
+    "install": "npm --prefix app_src install --legacy-peer-deps"
   }
 }
