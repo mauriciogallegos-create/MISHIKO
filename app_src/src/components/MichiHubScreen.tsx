@@ -279,6 +279,53 @@ export const MichiHubScreen: React.FC<MichiHubScreenProps> = ({
     return sum + (m.dish.price + delta) * m.quantity;
   }, 0);
 
+  // Último ID de respuesta hablado para evitar repeticiones al cambiar de vista
+  const [lastSpokenId, setLastSpokenId] = useState<string | null>(null);
+
+  /**
+   * Limpia el texto antes de pasarlo al motor de voz para que suene 100% natural y fluido.
+   * Remueve emojis, asteriscos de markdown (**negritas**), viñetas, guiones y traduce símbolos molestos.
+   */
+  const toSpokenText = (text: string): string => {
+    if (!text) return '';
+    return text
+      // 1. Quitar emojis y pictogramas de unicode
+      .replace(/[\u{1F300}-\u{1F9FF}\u{2600}-\u{26FF}\u{2700}-\u{27BF}\u{1F1E0}-\u{1F1FF}\u{1F900}-\u{1F9FF}\u{1FA70}-\u{1FAFF}]/gu, '')
+      // 2. Limpiar markdown: negritas (** o __), cursivas (* o _), tachado (~~)
+      .replace(/\*\*(.*?)\*\*/g, '$1')
+      .replace(/__(.*?)__/g, '$1')
+      .replace(/\*(.*?)\*/g, '$1')
+      .replace(/_(.*?)_/g, '$1')
+      .replace(/~~(.*?)~~/g, '$1')
+      // 3. Quitar viñetas, guiones y numeraciones de listas
+      .replace(/^\s*[-•*]\s+/gm, '')
+      .replace(/^\s*\d+\.\s+/gm, '')
+      // 4. Traducir símbolos para pronunciación natural en español
+      .replace(/Mesa\s*#0*(\d+)/gi, 'Mesa $1')
+      .replace(/#ORD-?(\d+)/gi, 'orden $1')
+      .replace(/#TK-?([A-Za-z0-9-]+)/gi, 'ticket $1')
+      .replace(/S\/\.?\s*(\d+(\.\d{1,2})?)/gi, '$1 soles')
+      .replace(/#/g, '')
+      // 5. Normalizar espacios
+      .replace(/\s+/g, ' ')
+      .trim();
+  };
+
+  /**
+   * Función pura: Decide si se debe leer una respuesta en voz alta.
+   * Evita repetir lo que ya estaba al abrir el chat o cambiar de pestaña.
+   */
+  const shouldSpeakReply = (
+    lastReplyId: string | null,
+    lastSpoken: string | null,
+    isVoiceEnabled: boolean,
+    isEngineReady: boolean
+  ): boolean => {
+    if (!isVoiceEnabled || !isEngineReady) return false;
+    if (!lastReplyId) return false;
+    return lastReplyId !== lastSpoken;
+  };
+
   // SFX Web Audio API: Sonidos de campanilla y efectos para Michi (100% gratuito)
   const playNyanSound = () => {
     try {
@@ -299,20 +346,30 @@ export const MichiHubScreen: React.FC<MichiHubScreenProps> = ({
   };
 
   // Síntesis de voz con soporte para estilos Anime y voces naturales gratis
-  const speakLine = (line: string, customRate?: number, overrideStyle?: MichiVoiceType) => {
+  const speakLine = (line: string, customRate?: number, overrideStyle?: MichiVoiceType, replyId?: string) => {
     if (!config.voiceEnabled || typeof window === 'undefined' || !('speechSynthesis' in window)) {
       return;
     }
+
+    // Filtrar símbolos, emojis y markdown para máxima naturalidad humana
+    const cleanSpoken = toSpokenText(line);
+    if (!cleanSpoken) return;
+
+    if (replyId) {
+      if (!shouldSpeakReply(replyId, lastSpokenId, config.voiceEnabled, true)) return;
+      setLastSpokenId(replyId);
+    }
+
     try {
       window.speechSynthesis.cancel();
-      const utterance = new SpeechSynthesisUtterance(line);
+      const utterance = new SpeechSynthesisUtterance(cleanSpoken);
       utterance.lang = 'es-PE';
 
       utterance.onstart = () => setIsSpeaking(true);
       utterance.onend = () => setIsSpeaking(false);
       utterance.onerror = () => setIsSpeaking(false);
 
-      // Asignar tono y timbre exacto según el perfil
+      // Ritmo y tono base en 1.0 para voz normal, limpia y seria
       const voiceStyle = overrideStyle || config.voiceType || (catGender === 'hembra' ? 'dulce' : 'energico');
       let chosenPitch = 1.0;
       let chosenRate = customRate || config.voiceRate || 1.0;
