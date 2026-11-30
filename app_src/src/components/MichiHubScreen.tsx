@@ -614,8 +614,8 @@ export const MichiHubScreen: React.FC<MichiHubScreenProps> = ({
     // Agregar lo que dijo el usuario al feed para que SE QUEDE visible
     addChatMessage('user', rawText);
 
-    // 0. Interrupción, cambio de opinión o desvío de Michi (Barge-in conversacional)
-    if (/(espera|detente|para|calla|silencio|cambie|cambiar|opinion|opinión|desvia|desviando|desviaste|eso no|otra cosa|mejor no|no quiero eso|corrige|esperate|equivocaste)/i.test(text)) {
+    // 0. Interrupción, cambio de opinión o desvío de Michi (Barge-in conversacional explícito)
+    if (/(^para$|\bpara ya\b|\bdetente\b|\bdetén\b|\bcalla\b|\bcállate\b|\bsilencio\b|\bcambie de opini[oó]n\b|\bdesviando\b|\bdesviaste\b|\bme equivoqu[eé]\b|\bte equivocaste\b|\bno quiero eso\b|\botra cosa mejor\b)/i.test(text)) {
       stopSpeaking();
       const resp = catGender === 'hembra'
         ? `¡Miau! Me detengo de inmediato 🐾. Perdóname si me adelanté o me desvié. ¿Qué deseas cambiar de tu comanda o qué prefieres pedir en su lugar? Soy todo oídos.`
