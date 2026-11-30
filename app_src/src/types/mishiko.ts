@@ -174,3 +174,14 @@ export interface MichiGesture {
 export type DinerTab = 'menu' | 'pedido' | 'michi';
 export type AdminTab = 'kds' | 'catalogo' | 'mesas' | 'seguridad' | 'acceso';
 export type WorkspaceMode = 'diner' | 'admin';
+
+export interface DinerAccount {
+  id: string;
+  name: string;
+  email: string;
+  phone: string;
+  tier: 'Básico' | 'Plata' | 'VIP Platino';
+  points: number;
+  avatarUrl?: string;
+  joinedDate: string;
+}

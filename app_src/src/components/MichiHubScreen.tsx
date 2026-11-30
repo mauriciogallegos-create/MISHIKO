@@ -95,7 +95,9 @@ export const MichiHubScreen: React.FC<MichiHubScreenProps> = ({
   const [isListening, setIsListening] = useState(false);
   const [secondsListening, setSecondsListening] = useState(0);
   const [transcript, setTranscript] = useState('');
-  const [showKeyboardInput, setShowKeyboardInput] = useState(false);
+  const [showKeyboardInput, setShowKeyboardInput] = useState(true);
+  const [keyboardText, setKeyboardText] = useState('');
+  const [micNotice, setMicNotice] = useState<string | null>(null);
   type MichiPoseType = 'saludo' | 'anotado' | 'listo' | 'satisfecho' | 'curioso' | 'sorprendido' | 'risa';
   const [michiPose, setMichiPose] = useState<MichiPoseType>('saludo');
   const [isJumping, setIsJumping] = useState(false);
@@ -750,38 +752,61 @@ export const MichiHubScreen: React.FC<MichiHubScreenProps> = ({
     }
   };
 
-  // Control del micrófono continuo (Permite hablar seguido sin que se corte e interrumpe a Michi)
-  const startListening = () => {
-    stopSpeaking(); // Interrupción inmediata (Barge-in): si Michi estaba hablando, se calla
+  // Control del micrófono (Compatible con móviles, navegadores externos y desktop)
+  const startListening = async () => {
+    stopSpeaking();
+    setMicNotice(null);
 
+    const isMobile =
+      typeof navigator !== 'undefined' &&
+      /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent);
     const SpeechRec =
       (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
 
     if (!SpeechRec) {
-      alert('Tu navegador no soporta entrada de voz por micrófono. Te recomendamos Google Chrome.');
+      setMicNotice(
+        'Tu navegador actual no soporta reconocimiento de voz continuo (común en webviews de WhatsApp/iPhone). ¡Puedes escribir en el campo de texto o tocar las preguntas rápidas abajo!'
+      );
+      setShowKeyboardInput(true);
       return;
     }
 
+    // Solicitar permiso explícito al navegador si está disponible
+    if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
+      try {
+        await navigator.mediaDevices.getUserMedia({ audio: true });
+      } catch (err: any) {
+        if (err.name === 'NotAllowedError' || err.name === 'PermissionDeniedError') {
+          setMicNotice(
+            '⚠️ Permiso de micrófono bloqueado. Para hablar, habilita el micrófono en los ajustes de tu navegador o escribe tu pedido abajo.'
+          );
+          setShowKeyboardInput(true);
+          return;
+        }
+      }
+    }
+
     try {
-      if (activeRec) {
-        try { activeRec.stop(); } catch (_) {}
+      if (activeRecRef.current) {
+        try { activeRecRef.current.stop(); } catch (_) {}
       }
 
       const rec = new SpeechRec();
       rec.lang = 'es-PE';
-      rec.continuous = true; // Micrófono continuo para hablar con tranquilidad
+      // En móviles Android/iOS, continuous: false es obligatorio para evitar abortos instantáneos
+      rec.continuous = !isMobile;
       rec.interimResults = true;
 
       rec.onstart = () => {
         setIsListening(true);
         setSecondsListening(0);
+        setMicNotice(null);
       };
 
       let timer: any = null;
 
       rec.onresult = (event: any) => {
         // Si Michi está hablando a través del altavoz, IGNORAR lo que el micrófono escucha de su propia voz
-        // para que no se auto-interrumpa ni se corte.
         if (isSpeakingRef.current) {
           return;
         }
@@ -799,15 +824,28 @@ export const MichiHubScreen: React.FC<MichiHubScreenProps> = ({
           timer = setTimeout(() => {
             if (text.length > 2) {
               processUserInput(text);
+              if (isMobile) {
+                try { rec.stop(); } catch (_) {}
+              }
             }
-          }, 1400);
+          }, 1200);
         }
       };
 
       rec.onerror = (e: any) => {
-        if (e.error !== 'no-speech') {
-          setIsListening(false);
+        console.warn('SpeechRecognition error:', e.error);
+        if (e.error === 'not-allowed' || e.error === 'service-not-allowed') {
+          setMicNotice(
+            '⚠️ Permiso de micrófono no otorgado. Toca el candado en tu navegador para permitir el micrófono, o escribe en el campo de texto.'
+          );
+          setShowKeyboardInput(true);
+        } else if (e.error === 'network') {
+          setMicNotice(
+            'Error de conexión de voz. Te recomendamos usar Google Chrome o escribir tu mensaje directamente.'
+          );
+          setShowKeyboardInput(true);
         }
+        setIsListening(false);
       };
 
       rec.onend = () => {
@@ -818,9 +856,14 @@ export const MichiHubScreen: React.FC<MichiHubScreenProps> = ({
       rec.start();
       setActiveRec(rec);
       activeRecRef.current = rec;
-    } catch {
+    } catch (err) {
+      console.error('Error starting SpeechRec:', err);
       setIsListening(false);
       activeRecRef.current = null;
+      setMicNotice(
+        'No se pudo activar el micrófono en este dispositivo. Puedes escribir tu pedido o usar los botones rápidos.'
+      );
+      setShowKeyboardInput(true);
     }
   };
 
@@ -1101,7 +1144,7 @@ export const MichiHubScreen: React.FC<MichiHubScreenProps> = ({
               </div>
 
               {/* Botón Principal de Micrófono para Hablar Continuo */}
-              <div className="pt-2 max-w-sm mx-auto space-y-3">
+              <div className="pt-2 max-w-md mx-auto space-y-3">
                 <button
                   type="button"
                   onClick={toggleListening}
@@ -1114,7 +1157,7 @@ export const MichiHubScreen: React.FC<MichiHubScreenProps> = ({
                   {isListening ? (
                     <>
                       <MicOff className="w-5 h-5 animate-spin" />
-                      <span>🔴 Escuchando en vivo... (Toca para pausar)</span>
+                      <span>🔴 Escuchando en vivo... (Toca para detener)</span>
                     </>
                   ) : (
                     <>
@@ -1126,19 +1169,63 @@ export const MichiHubScreen: React.FC<MichiHubScreenProps> = ({
 
                 {isListening && (
                   <div className="text-xs font-mono font-bold text-red-600 dark:text-red-400">
-                    Micrófono Continuo Activo · 00:{String(secondsListening).padStart(2, '0')} seg
+                    Micrófono Activo · 00:{String(secondsListening).padStart(2, '0')} seg
                   </div>
                 )}
+
+                {/* Aviso amigable si el navegador no permite el micrófono */}
+                {micNotice && (
+                  <div className="p-3 rounded-2xl bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-800 text-amber-800 dark:text-amber-200 text-xs text-left flex items-start gap-2 animate-in fade-in">
+                    <span className="text-base shrink-0">💡</span>
+                    <span className="leading-snug">{micNotice}</span>
+                  </div>
+                )}
+
+                {/* Entrada de Texto Permanente (Chat Directo con Michi) */}
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    if (keyboardText.trim()) {
+                      processUserInput(keyboardText);
+                      setKeyboardText('');
+                    }
+                  }}
+                  className="flex items-center gap-2 pt-1"
+                >
+                  <input
+                    type="text"
+                    value={keyboardText}
+                    onChange={(e) => setKeyboardText(e.target.value)}
+                    placeholder={`Escribe a ${config.name} (ej: comida para la noche)...`}
+                    className="flex-1 px-4 py-3 rounded-xl border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-800 text-xs text-stone-900 dark:text-stone-100 placeholder-stone-400 focus:outline-none focus:ring-2 focus:ring-[#9E3304] shadow-sm"
+                  />
+                  <button
+                    type="submit"
+                    disabled={!keyboardText.trim()}
+                    className="px-4 py-3 rounded-xl bg-[#9E3304] hover:bg-[#822802] disabled:opacity-40 text-white font-bold text-xs shrink-0 shadow-md transition-all flex items-center gap-1.5"
+                  >
+                    <span>Enviar</span>
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </button>
+                </form>
               </div>
             </div>
 
-            {/* Sugerencias Rápidas de Conversación */}
+            {/* Sugerencias Rápidas de Conversación (1-Clic) */}
             <div className="rounded-2xl bg-white dark:bg-stone-900 border border-stone-200 dark:border-stone-800 p-5 space-y-3">
               <div className="text-xs font-bold text-stone-500 dark:text-stone-400 uppercase tracking-wider">
-                Preguntas Rápidas y Auditoría de Comida
+                Preguntas Rápidas y Auditoría de Comida (Toca para preguntar)
               </div>
 
               <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() => processUserInput('recomienda comida para la noche')}
+                  className="px-3.5 py-2 rounded-xl bg-purple-50 dark:bg-purple-950/40 text-xs font-bold text-purple-700 dark:text-purple-300 border border-purple-300 dark:border-purple-800 hover:bg-purple-100 flex items-center gap-1.5"
+                >
+                  <span>🌙 Comida para la noche</span>
+                </button>
+
                 <button
                   type="button"
                   onClick={() => processUserInput('¿Qué comida está lista?')}
@@ -1158,6 +1245,14 @@ export const MichiHubScreen: React.FC<MichiHubScreenProps> = ({
 
                 <button
                   type="button"
+                  onClick={() => processUserInput('recomiéndame lo más pedido')}
+                  className="px-3.5 py-2 rounded-xl bg-stone-100 dark:bg-stone-800 text-xs font-semibold text-stone-700 dark:text-stone-300 hover:bg-stone-200"
+                >
+                  ⭐ Especialidades
+                </button>
+
+                <button
+                  type="button"
                   onClick={() => processUserInput('bebidas según el clima')}
                   className="px-3.5 py-2 rounded-xl bg-stone-100 dark:bg-stone-800 text-xs font-semibold text-stone-700 dark:text-stone-300 hover:bg-stone-200 flex items-center gap-1.5"
                 >
@@ -1167,10 +1262,10 @@ export const MichiHubScreen: React.FC<MichiHubScreenProps> = ({
 
                 <button
                   type="button"
-                  onClick={() => processUserInput('recomiéndame algo')}
-                  className="px-3.5 py-2 rounded-xl bg-stone-100 dark:bg-stone-800 text-xs font-semibold text-stone-700 dark:text-stone-300 hover:bg-stone-200"
+                  onClick={() => processUserInput('Quiero dos Gyozas de Cerdo y una Limonada')}
+                  className="px-3.5 py-2 rounded-xl bg-orange-50 dark:bg-orange-950/40 text-xs font-semibold text-orange-700 dark:text-orange-300 border border-orange-200 dark:border-orange-800 hover:bg-orange-100 flex items-center gap-1.5"
                 >
-                  ⭐ Especialidades
+                  <span>🥟 Ordenar Gyozas</span>
                 </button>
 
                 <button

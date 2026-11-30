@@ -8,6 +8,7 @@ import {
   ReceiptText,
   ShieldCheck,
   Store,
+  User,
   Utensils,
   UtensilsCrossed,
 } from 'lucide-react';
@@ -20,6 +21,7 @@ import { AdminTerminalLoginView } from './components/AdminTerminalLoginView';
 import { DinerMenuScreen } from './components/DinerMenuScreen';
 import { DinerOrderScreen } from './components/DinerOrderScreen';
 import { MichiHubScreen } from './components/MichiHubScreen';
+import { DinerAccountModal } from './components/DinerAccountModal';
 import {
   INITIAL_ALERTS,
   INITIAL_DISHES,
@@ -32,6 +34,7 @@ import {
 import {
   AdminTab,
   CartItem,
+  DinerAccount,
   DinerTab,
   DiningTable,
   Dish,
@@ -73,6 +76,25 @@ function MainApp() {
     stationId: 'TER-04',
   });
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [dinerUser, setDinerUser] = useState<DinerAccount | null>(() => {
+    try {
+      const saved = localStorage.getItem('mishiko_diner_user');
+      return saved ? JSON.parse(saved) : null;
+    } catch {
+      return null;
+    }
+  });
+  const [isAccountModalOpen, setIsAccountModalOpen] = useState(false);
+
+  const handleDinerLogin = (acc: DinerAccount) => {
+    setDinerUser(acc);
+    showToast(`¡Bienvenido de vuelta, ${acc.name.split(' ')[0]}! Tienes ${acc.points} Puntos Mishiko.`);
+  };
+
+  const handleDinerLogout = () => {
+    setDinerUser(null);
+    showToast('Has cerrado sesión como comensal.');
+  };
 
   // Sync Tailwind .dark class on <html>
   useEffect(() => {
@@ -576,15 +598,33 @@ function MainApp() {
                 </button>
               </nav>
 
-              {/* Zone 3: Single Primary Action */}
-              <div className="shrink-0">
+              {/* Zone 3: Account & Michi Action */}
+              <div className="shrink-0 flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setIsAccountModalOpen(true)}
+                  className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold transition-all min-h-[40px] whitespace-nowrap shrink-0 border ${
+                    dinerUser
+                      ? 'bg-amber-50 dark:bg-amber-950/40 text-amber-900 dark:text-amber-200 border-amber-300 dark:border-amber-700/50 hover:bg-amber-100'
+                      : 'bg-stone-100 dark:bg-stone-800 text-stone-700 dark:text-stone-200 border-stone-200 dark:border-stone-700 hover:bg-stone-200'
+                  }`}
+                  title={dinerUser ? `Cuenta: ${dinerUser.name}` : 'Crear cuenta o Iniciar sesión'}
+                >
+                  <User className="w-4 h-4 text-amber-600 dark:text-amber-400" />
+                  {dinerUser ? (
+                    <span className="max-w-[110px] truncate">{dinerUser.name.split(' ')[0]} · {dinerUser.points} pts</span>
+                  ) : (
+                    <span>Crear Cuenta</span>
+                  )}
+                </button>
+
                 <button
                   type="button"
                   onClick={() => openMichiTab('voz')}
-                  className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-violet-100 dark:bg-violet-950/60 text-violet-800 dark:text-violet-200 text-xs font-bold hover:bg-violet-200 dark:hover:bg-violet-900/70 transition-colors min-h-[40px] whitespace-nowrap shrink-0"
+                  className="inline-flex items-center gap-2 px-3 sm:px-4 py-2 rounded-xl bg-violet-100 dark:bg-violet-950/60 text-violet-800 dark:text-violet-200 text-xs font-bold hover:bg-violet-200 dark:hover:bg-violet-900/70 transition-colors min-h-[40px] whitespace-nowrap shrink-0"
                 >
                   <PawPrint className="w-4 h-4" />
-                  <span>{michiConfig.name} AI</span>
+                  <span className="hidden sm:inline">{michiConfig.name} AI</span>
                 </button>
               </div>
             </div>
@@ -850,6 +890,16 @@ function MainApp() {
           </div>
         </div>
       )}
+
+      {/* Modal de Cuenta de Comensal */}
+      <DinerAccountModal
+        isOpen={isAccountModalOpen}
+        onClose={() => setIsAccountModalOpen(false)}
+        currentUser={dinerUser}
+        onLogin={handleDinerLogin}
+        onLogout={handleDinerLogout}
+        tableNumber={activeTableNumber}
+      />
 
       {/* Non-blocking Live Toast Feedback con Branding MISHIKO */}
       {toastMessage && (
