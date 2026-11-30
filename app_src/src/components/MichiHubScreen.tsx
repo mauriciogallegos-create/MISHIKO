@@ -135,6 +135,10 @@ export const MichiHubScreen: React.FC<MichiHubScreenProps> = ({
   const [draftConfig, setDraftConfig] = useState<MichiConfig>(config);
   const [savedToast, setSavedToast] = useState(false);
 
+  useEffect(() => {
+    setDraftConfig(config);
+  }, [config]);
+
   // Gestures state
   const [gestureCategory, setGestureCategory] = useState<string>('Todas');
   const [selectedGesture, setSelectedGesture] = useState<MichiGesture>(
@@ -209,7 +213,27 @@ export const MichiHubScreen: React.FC<MichiHubScreenProps> = ({
     },
   };
 
-  const currentCatImage = michiImages[catGender][michiPose] || michiImages[catGender].saludo;
+  // Función para obtener la imagen exacta según género, color y atuendo
+  const getCatSprite = (
+    gender: MichiGender,
+    color: FurColor,
+    outfit: MichiOutfit,
+    pose?: MichiPoseType
+  ) => {
+    const g = (gender || 'macho').toLowerCase() === 'hembra' ? 'hembra' : 'macho';
+    const c = (color || 'Naranja').toLowerCase();
+    const o = (outfit || 'Corbatín')
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '');
+
+    if (pose && pose !== 'saludo' && c === 'naranja' && o === 'corbatin' && michiImages[g]?.[pose]) {
+      return michiImages[g][pose];
+    }
+    return `./assets/michi/michi-${g}-${c}-${o}.png`;
+  };
+
+  const currentCatImage = getCatSprite(catGender, config.furColor, config.outfit, michiPose);
 
   // Real client-side Spanish NLP parser matching dishes & modifiers from live menu
   const parsedMatches: ParsedMatch[] = useMemo(() => {
@@ -779,7 +803,10 @@ export const MichiHubScreen: React.FC<MichiHubScreenProps> = ({
   const handleSaveAppearance = () => {
     onUpdateConfig(draftConfig);
     setSavedToast(true);
-    setTimeout(() => setSavedToast(false), 2400);
+    const confirmationText = `¡Apariencia actualizada! Ahora me verás en color ${draftConfig.furColor} con ${draftConfig.outfit}.`;
+    setAssistantReply(confirmationText);
+    speakLine(confirmationText);
+    setTimeout(() => setSavedToast(false), 2800);
   };
 
   const handlePlayGesture = (gesture: MichiGesture) => {
@@ -1278,6 +1305,36 @@ export const MichiHubScreen: React.FC<MichiHubScreenProps> = ({
               </p>
             </div>
 
+            {/* Vista Previa Interactiva en Tiempo Real del Michi */}
+            <div className="flex flex-col sm:flex-row items-center gap-5 p-4 rounded-2xl bg-amber-500/10 border border-amber-500/20">
+              <div className="relative w-32 h-32 rounded-2xl bg-[#140F0B] border border-amber-500/30 flex items-center justify-center p-2 shadow-2xl shrink-0 overflow-hidden">
+                <div className="absolute inset-0 bg-gradient-to-t from-amber-500/10 to-transparent pointer-events-none" />
+                <img
+                  src={getCatSprite(
+                    draftConfig.gender || (draftConfig.furColor === 'Blanco' ? 'hembra' : 'macho'),
+                    draftConfig.furColor,
+                    draftConfig.outfit
+                  )}
+                  alt="Vista previa Michi en Vivo"
+                  className="w-full h-full object-contain filter drop-shadow-md transition-all duration-300 transform hover:scale-105"
+                />
+              </div>
+              <div className="space-y-1.5 text-center sm:text-left flex-1">
+                <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-amber-500/20 text-amber-500 dark:text-amber-400 text-[10px] font-extrabold uppercase tracking-wider">
+                  <Sparkles className="w-3 h-3" />
+                  <span>Vista Previa en Vivo</span>
+                </div>
+                <h3 className="text-base font-black text-stone-900 dark:text-stone-100 flex items-center gap-2 justify-center sm:justify-start">
+                  <span>{draftConfig.gender === 'hembra' ? 'Michita (Hembra)' : 'Michi (Macho)'}</span>
+                  <span className="text-xs font-semibold text-stone-400">· {draftConfig.furColor} con {draftConfig.outfit}</span>
+                </h3>
+                <p className="text-xs text-stone-500 dark:text-stone-400 leading-relaxed">
+                  Toca cualquier color de pelaje o atuendo abajo para ver cómo cambia tu mesero virtual al instante.
+                  Pulsa <strong className="text-amber-600 dark:text-amber-400">&quot;Guardar Cambios&quot;</strong> para fijar la apariencia.
+                </p>
+              </div>
+            </div>
+
             {/* 1. Selector de Género (Michi Macho vs Michita Hembra) */}
             <div className="space-y-3">
               <label className="text-xs font-bold text-stone-700 dark:text-stone-300">
@@ -1427,21 +1484,30 @@ export const MichiHubScreen: React.FC<MichiHubScreenProps> = ({
                 3. Color de Pelaje
               </label>
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                {FUR_OPTIONS.map((opt) => (
-                  <button
-                    key={opt.color}
-                    type="button"
-                    onClick={() => setDraftConfig({ ...draftConfig, furColor: opt.color })}
-                    className={`p-3 rounded-xl border text-left flex items-center gap-2.5 transition-all ${
-                      draftConfig.furColor === opt.color
-                        ? 'border-[#9E3304] bg-amber-50 dark:bg-amber-950/40 ring-1 ring-amber-500/30'
-                        : 'border-stone-200 dark:border-stone-800 hover:bg-stone-50'
-                    }`}
-                  >
-                    <span className={`w-5 h-5 rounded-full ${opt.swatch} shrink-0`} />
-                    <span className="text-xs font-bold text-stone-800 dark:text-stone-200">{opt.label}</span>
-                  </button>
-                ))}
+                {FUR_OPTIONS.map((opt) => {
+                  const currentGender = draftConfig.gender || (draftConfig.furColor === 'Blanco' ? 'hembra' : 'macho');
+                  const thumb = getCatSprite(currentGender, opt.color, draftConfig.outfit);
+                  return (
+                    <button
+                      key={opt.color}
+                      type="button"
+                      onClick={() => setDraftConfig({ ...draftConfig, furColor: opt.color })}
+                      className={`p-2.5 rounded-xl border text-left flex items-center gap-2.5 transition-all ${
+                        draftConfig.furColor === opt.color
+                          ? 'border-[#9E3304] bg-amber-50 dark:bg-amber-950/40 ring-2 ring-amber-500/40 shadow-sm'
+                          : 'border-stone-200 dark:border-stone-800 hover:bg-stone-50 dark:hover:bg-stone-800/40'
+                      }`}
+                    >
+                      <div className="w-9 h-9 rounded-lg bg-stone-900 border border-stone-800 flex items-center justify-center p-0.5 shrink-0 overflow-hidden shadow-inner">
+                        <img src={thumb} alt={opt.label} className="w-full h-full object-contain" />
+                      </div>
+                      <div className="min-w-0">
+                        <div className="text-xs font-bold text-stone-800 dark:text-stone-200 truncate">{opt.label}</div>
+                        <div className="text-[10px] text-stone-400 capitalize">{opt.color}</div>
+                      </div>
+                    </button>
+                  );
+                })}
               </div>
             </div>
 
@@ -1451,21 +1517,30 @@ export const MichiHubScreen: React.FC<MichiHubScreenProps> = ({
                 4. Atuendo de Servicio
               </label>
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                {OUTFIT_OPTIONS.map((opt) => (
-                  <button
-                    key={opt.outfit}
-                    type="button"
-                    onClick={() => setDraftConfig({ ...draftConfig, outfit: opt.outfit })}
-                    className={`p-3 rounded-xl border text-left transition-all ${
-                      draftConfig.outfit === opt.outfit
-                        ? 'border-[#9E3304] bg-amber-50 dark:bg-amber-950/40 ring-1 ring-amber-500/30'
-                        : 'border-stone-200 dark:border-stone-800 hover:bg-stone-50'
-                    }`}
-                  >
-                    <div className="text-xs font-bold text-stone-900 dark:text-stone-100">{opt.outfit}</div>
-                    <div className="text-[10px] text-stone-500">{opt.subtitle}</div>
-                  </button>
-                ))}
+                {OUTFIT_OPTIONS.map((opt) => {
+                  const currentGender = draftConfig.gender || (draftConfig.furColor === 'Blanco' ? 'hembra' : 'macho');
+                  const thumb = getCatSprite(currentGender, draftConfig.furColor, opt.outfit);
+                  return (
+                    <button
+                      key={opt.outfit}
+                      type="button"
+                      onClick={() => setDraftConfig({ ...draftConfig, outfit: opt.outfit })}
+                      className={`p-2.5 rounded-xl border text-left flex items-center gap-2.5 transition-all ${
+                        draftConfig.outfit === opt.outfit
+                          ? 'border-[#9E3304] bg-amber-50 dark:bg-amber-950/40 ring-2 ring-amber-500/40 shadow-sm'
+                          : 'border-stone-200 dark:border-stone-800 hover:bg-stone-50 dark:hover:bg-stone-800/40'
+                      }`}
+                    >
+                      <div className="w-9 h-9 rounded-lg bg-stone-900 border border-stone-800 flex items-center justify-center p-0.5 shrink-0 overflow-hidden shadow-inner">
+                        <img src={thumb} alt={opt.outfit} className="w-full h-full object-contain" />
+                      </div>
+                      <div>
+                        <div className="text-xs font-bold text-stone-900 dark:text-stone-100">{opt.outfit}</div>
+                        <div className="text-[10px] text-stone-500">{opt.subtitle}</div>
+                      </div>
+                    </button>
+                  );
+                })}
               </div>
             </div>
 

@@ -62,12 +62,13 @@ export const MichiAvatar: React.FC<MichiAvatarProps> = ({
         ? 'w-16 h-16'
         : 'w-32 h-32';
 
+  const genderKey = (config.gender || (config.furColor === 'Blanco' ? 'hembra' : 'macho')).toLowerCase();
   const colorKey = (config.furColor || 'Naranja').toLowerCase();
   const outfitKey = (config.outfit || 'Corbatín')
     .toLowerCase()
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '');
-  const avatarImg = `./assets/michi/michi-${colorKey}-${outfitKey}.png`;
+  const avatarImg = `./assets/michi/michi-${genderKey}-${colorKey}-${outfitKey}.png`;
 
   return (
     <div className="relative inline-flex flex-col items-center shrink-0">
