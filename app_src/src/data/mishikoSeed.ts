@@ -6,7 +6,6 @@ import {
   MichiConfig,
   MichiGesture,
   PastVisit,
-  StaffMember,
 } from '../types/mishiko';
 
 export const IMAGES = {
@@ -547,57 +546,6 @@ export const INITIAL_TABLES: DiningTable[] = [
   { id: 't-14', number: '14', label: 'Barra 14', zone: 'Barra Japonesa & Mixología', capacity: 2, status: 'ocupada', activeTotal: 112.0, activeMinutes: 18, qrPath: 'mishiko.pe/m/barra-14', token: '7b3n' },
   { id: 't-15', number: '15', label: 'Barra 15', zone: 'Barra Japonesa & Mixología', capacity: 2, status: 'libre', activeTotal: 0, activeMinutes: 0, qrPath: 'mishiko.pe/m/barra-15', token: 'f15q' },
   { id: 't-16', number: '16', label: 'Barra 16', zone: 'Barra Japonesa & Mixología', capacity: 1, status: 'ocupada', activeTotal: 65.0, activeMinutes: 10, qrPath: 'mishiko.pe/m/barra-16', token: '4z0e' },
-];
-
-export const INITIAL_STAFF: StaffMember[] = [
-  {
-    id: 'st-1',
-    name: 'Carlos Mendoza',
-    email: 'carlos.m@mishikofood.com',
-    roleTitle: 'Administrador General',
-    roleKey: 'admin',
-    pin: '9021',
-    jwtStatus: 'activa',
-    remainingLabel: 'Activa (42m restantes)',
-    deviceInfo: 'MacBook Admin / IP: 192.168.1.10',
-    lastLogin: 'Hoy, 19:14 hrs',
-  },
-  {
-    id: 'st-2',
-    name: 'Lucía Fernández',
-    email: 'lucia.f@mishikofood.com',
-    roleTitle: 'Jefa de Sala',
-    roleKey: 'sala',
-    pin: '4412',
-    jwtStatus: 'activa',
-    remainingLabel: 'Activa (18m restantes)',
-    deviceInfo: 'Tablet iPad 10 / Turno Noche',
-    lastLogin: 'Hoy, 18:30 hrs',
-  },
-  {
-    id: 'st-3',
-    name: 'Kenji Takahashi',
-    email: 'kenji.t@mishikofood.com',
-    roleTitle: 'Chef de Cocina KDS',
-    roleKey: 'cocina',
-    pin: '8871',
-    jwtStatus: 'activa',
-    remainingLabel: 'Activa (11h restantes)',
-    deviceInfo: 'KDS Caliente 01 / IP: 192.168.1.45',
-    lastLogin: 'Hoy, 15:00 hrs',
-  },
-  {
-    id: 'st-4',
-    name: 'Mateo Morales',
-    email: 'mateo.m@mishikofood.com',
-    roleTitle: 'Mozo Salón',
-    roleKey: 'sala',
-    pin: '1205',
-    jwtStatus: 'revocada',
-    remainingLabel: 'Revocada / Desconectado',
-    deviceInfo: 'Cierre de Turno Tarde',
-    lastLogin: 'Hoy, 17:45 hrs',
-  },
 ];
 
 export const PAST_VISITS: PastVisit[] = [

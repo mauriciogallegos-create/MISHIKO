@@ -1,5 +1,8 @@
 package com.mishiko.infrastructure.adapter.in.web;
 
+import com.mishiko.domain.exception.NoAutorizadoException;
+import com.mishiko.domain.exception.RecursoNoEncontradoException;
+import com.mishiko.domain.exception.ReglaNegocioException;
 import com.mishiko.infrastructure.adapter.in.web.dto.ApiResponse;
 import jakarta.validation.ConstraintViolationException;
 import lombok.extern.slf4j.Slf4j;
@@ -21,30 +24,26 @@ import java.util.NoSuchElementException;
 @Slf4j
 public class GlobalExceptionHandler {
 
-    // ─── Custom exceptions ──────────────────────────────────────────────────────
-
-    @ExceptionHandler(ResourceNotFoundException.class)
-    public ResponseEntity<ApiResponse<Void>> handleResourceNotFound(ResourceNotFoundException ex) {
+    @ExceptionHandler({ResourceNotFoundException.class, RecursoNoEncontradoException.class})
+    public ResponseEntity<ApiResponse<Void>> handleResourceNotFound(RuntimeException ex) {
         log.warn("Recurso no encontrado: {}", ex.getMessage());
         return ResponseEntity.status(HttpStatus.NOT_FOUND)
                 .body(ApiResponse.error(ex.getMessage()));
     }
 
-    @ExceptionHandler(BadRequestException.class)
-    public ResponseEntity<ApiResponse<Void>> handleBadRequest(BadRequestException ex) {
+    @ExceptionHandler({BadRequestException.class, ReglaNegocioException.class})
+    public ResponseEntity<ApiResponse<Void>> handleBadRequest(RuntimeException ex) {
         log.warn("Solicitud incorrecta: {}", ex.getMessage());
         return ResponseEntity.status(HttpStatus.BAD_REQUEST)
                 .body(ApiResponse.error(ex.getMessage()));
     }
 
-    @ExceptionHandler(UnauthorizedException.class)
-    public ResponseEntity<ApiResponse<Void>> handleUnauthorized(UnauthorizedException ex) {
+    @ExceptionHandler({UnauthorizedException.class, NoAutorizadoException.class})
+    public ResponseEntity<ApiResponse<Void>> handleUnauthorized(RuntimeException ex) {
         log.warn("No autorizado: {}", ex.getMessage());
         return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
                 .body(ApiResponse.error(ex.getMessage()));
     }
-
-    // ─── Spring Security ─────────────────────────────────────────────────────────
 
     @ExceptionHandler(AccessDeniedException.class)
     public ResponseEntity<ApiResponse<Void>> handleAccessDenied(AccessDeniedException ex) {
@@ -57,8 +56,6 @@ public class GlobalExceptionHandler {
         return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
                 .body(ApiResponse.error("Credenciales inválidas"));
     }
-
-    // ─── Validation ──────────────────────────────────────────────────────────────
 
     @ExceptionHandler(MethodArgumentNotValidException.class)
     public ResponseEntity<ApiResponse<Void>> handleValidationErrors(MethodArgumentNotValidException ex) {
@@ -81,8 +78,6 @@ public class GlobalExceptionHandler {
                 .body(ApiResponse.error("Error de validación", errors));
     }
 
-    // ─── JDK exceptions ──────────────────────────────────────────────────────────
-
     @ExceptionHandler(NoSuchElementException.class)
     public ResponseEntity<ApiResponse<Void>> handleNoSuchElement(NoSuchElementException ex) {
         return ResponseEntity.status(HttpStatus.NOT_FOUND)
@@ -94,8 +89,6 @@ public class GlobalExceptionHandler {
         return ResponseEntity.status(HttpStatus.BAD_REQUEST)
                 .body(ApiResponse.error(ex.getMessage()));
     }
-
-    // ─── Catch-all ───────────────────────────────────────────────────────────────
 
     @ExceptionHandler(Exception.class)
     public ResponseEntity<ApiResponse<Void>> handleGenericException(Exception ex, WebRequest request) {

@@ -3,36 +3,230 @@
 
 @layer base {
   :root {
-    --font-display: 'Plus Jakarta Sans', system-ui, sans-serif;
-    --font-sans: 'DM Sans', system-ui, sans-serif;
+    color-scheme: light dark;
+    --font-display: -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Inter', system-ui, sans-serif;
+    --font-sans: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', system-ui, sans-serif;
     --font-mono: 'JetBrains Mono', ui-monospace, monospace;
+
+    /* Theme 1 (Claro): Blanco + Carmesí / Vino Nikkei (#9F1239) */
+    --mishiko-brand: #9F1239;
+    --mishiko-brand-hover: #881337;
+    --mishiko-brand-focus: #BE123C;
+    --mishiko-brand-on-dark: #FB7185;
+    --mishiko-gold: #BE123C;
+    --mishiko-canvas: #FFFFFF;
+    --mishiko-parchment: #FDF2F4;
+    --mishiko-pearl: #FFFFFF;
+    --mishiko-chrome: #0F090B;
+    --mishiko-banner: #230B12;
+    --mishiko-tile-dark-1: #1B1114;
+    --mishiko-tile-dark-2: #231419;
+    --mishiko-ink: #1D1D1F;
+    --mishiko-ink-muted: #5C474D;
+    --mishiko-hairline: rgba(159, 18, 57, 0.14);
+    --mishiko-orb-1: rgba(159, 18, 57, 0.09);
+    --mishiko-orb-2: rgba(225, 29, 72, 0.07);
+    --scrollbar-track: #FDF2F4;
+    --scrollbar-thumb: #C89BA6;
+    accent-color: var(--mishiko-brand);
+    scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+  }
+
+  :root:has(> head > meta[name="color-scheme"][content="dark"]) {
+    color-scheme: dark;
+  }
+
+  :root:has(> head > meta[name="color-scheme"][content="light"]) {
+    color-scheme: light;
+  }
+
+  html.dark,
+  html[data-theme="negro"] {
+    color-scheme: dark;
+    /* Theme 2 (Negro): Negro Obsidiana + Carmesí / Vino Nikkei */
+    --mishiko-brand: #9F1239;
+    --mishiko-brand-hover: #BE123C;
+    --mishiko-brand-focus: #FB7185;
+    --mishiko-brand-on-dark: #FB7185;
+    --mishiko-canvas: #0C0809;
+    --mishiko-parchment: #1B1114;
+    --mishiko-pearl: #2B1920;
+    --mishiko-chrome: #050404;
+    --mishiko-banner: #231419;
+    --mishiko-ink: #F8F4F5;
+    --mishiko-ink-muted: #C9B8BE;
+    --mishiko-hairline: rgba(251, 113, 133, 0.18);
+    --mishiko-orb-1: rgba(159, 18, 57, 0.24);
+    --mishiko-orb-2: rgba(225, 29, 72, 0.16);
+    --scrollbar-track: #160D10;
+    --scrollbar-thumb: #6E3B49;
+    accent-color: var(--mishiko-brand-on-dark);
+    scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+  }
+
+  html[data-theme="matcha"] {
+    color-scheme: light;
+    --mishiko-brand: #1B4D3E;
+    --mishiko-brand-hover: #143A2E;
+    --mishiko-brand-focus: #1B4D3E;
+    --mishiko-gold: #B45309;
+    --mishiko-canvas: #F5F1E6;
+    --mishiko-parchment: #EAE3D2;
+    --mishiko-pearl: #FAF7F0;
+    --mishiko-chrome: #112A22;
+    --mishiko-banner: #18382C;
+    --mishiko-ink: #16221B;
+    --mishiko-ink-muted: #4B5D52;
+    --mishiko-hairline: rgba(22, 34, 27, 0.12);
+    --mishiko-orb-1: rgba(27, 77, 62, 0.10);
+    --mishiko-orb-2: rgba(180, 83, 9, 0.09);
+    --scrollbar-track: #EAE3D2;
+    --scrollbar-thumb: #6C7E73;
+    accent-color: var(--mishiko-brand);
+    scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+  }
+
+  html {
+    block-size: 100%;
+    scroll-padding-top: calc(6.5rem + env(safe-area-inset-top, 0px));
+  }
+
+  @media (max-width: 767px) {
+    html {
+      scroll-padding-bottom: calc(5.5rem + env(safe-area-inset-bottom, 0px));
+    }
   }
 
   body {
+    min-block-size: 100dvh;
+    inline-size: 100%;
+    margin: 0;
     font-family: var(--font-sans);
-    background-color: #FAF8F5;
-    color: #1C1917;
+    font-size: 1.0625rem;
+    line-height: 1.44;
+    letter-spacing: -0.018em;
+    background-color: var(--mishiko-canvas);
+    color: var(--mishiko-ink);
+    font-feature-settings: "ss03";
+    overflow-wrap: break-word;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
   }
 
-  .dark body,
-  html.dark body {
-    background-color: #12100E;
-    color: #F5F2EE;
+  #root {
+    min-block-size: 100dvh;
+    inline-size: 100%;
+    display: flex;
+    flex-direction: column;
   }
 
   h1, h2, h3, h4, .font-display {
     font-family: var(--font-display);
+    font-weight: 600;
+    letter-spacing: -0.022em;
+  }
+
+  h1, h2, h3 {
+    text-wrap: balance;
+  }
+
+  p, li {
+    text-wrap: pretty;
   }
 
   .font-mono {
     font-family: var(--font-mono);
   }
+
+  /* Apple-style active micro-interaction across all buttons */
+  button:not(:disabled):active {
+    transform: scale(0.96);
+  }
+
+  button:focus-visible,
+  a:focus-visible,
+  input:focus-visible,
+  select:focus-visible {
+    outline: 2px solid var(--mishiko-brand-focus);
+    outline-offset: 2px;
+  }
 }
 
 .tabular-nums {
   font-variant-numeric: tabular-nums;
+}
+
+.fluid-shell-pad {
+  padding-inline: clamp(1rem, 2.5vw, 3rem);
+}
+
+.safe-top-bar {
+  padding-top: env(safe-area-inset-top, 0px);
+}
+
+.safe-bottom-bar {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+  padding-left: env(safe-area-inset-left, 0px);
+  padding-right: env(safe-area-inset-right, 0px);
+}
+
+.apple-frosted {
+  backdrop-filter: saturate(180%) blur(20px);
+  -webkit-backdrop-filter: saturate(180%) blur(20px);
+}
+
+.apple-product-shadow {
+  box-shadow: 3px 5px 30px 0 rgba(0, 0, 0, 0.22);
+}
+
+.apple-hero-display {
+  font-size: clamp(2rem, 1.25rem + 2.6vw, 3.5rem);
+  line-height: 1.07;
+  font-weight: 600;
+  letter-spacing: -0.024em;
+}
+
+.apple-display-lg {
+  font-size: clamp(1.625rem, 1.15rem + 1.5vw, 2.5rem);
+  line-height: 1.1;
+  font-weight: 600;
+  letter-spacing: -0.018em;
+}
+
+.cq-cards {
+  container: cards / inline-size;
+}
+
+.dish-card {
+  container: dish-card / inline-size;
+}
+
+.dish-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.625rem;
+}
+
+.dish-stepper {
+  flex: 0 0 auto;
+}
+
+.dish-add-btn {
+  flex: 1 1 10rem;
+  min-inline-size: 0;
+}
+
+@container dish-card (inline-size < 336px) {
+  .dish-stepper {
+    inline-size: 100%;
+    justify-content: space-between;
+  }
+
+  .dish-add-btn {
+    flex: 1 1 100%;
+    inline-size: 100%;
+  }
 }
 
 /* Custom subtle scrollbars */
@@ -42,6 +236,289 @@
 .no-scrollbar {
   -ms-overflow-style: none;
   scrollbar-width: none;
+}
+
+@supports not (scrollbar-color: auto) {
+  ::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: var(--scrollbar-thumb);
+    border-radius: 9999px;
+  }
+  ::-webkit-scrollbar-track {
+    background: var(--scrollbar-track);
+  }
+}
+
+@media (forced-colors: active) {
+  button,
+  article,
+  input,
+  select {
+    border-color: ButtonBorder;
+  }
+
+  button[aria-pressed="true"] {
+    outline: 2px solid Highlight;
+    outline-offset: 2px;
+  }
+}
+
+/* Theme 1: Claro (Blanco + Carmesí / Vino Nikkei #9F1239) */
+html:not([data-theme]) .bg-black,
+html[data-theme="claro"] .bg-black {
+  background-color: var(--mishiko-chrome);
+}
+
+html:not([data-theme]) .bg-\[\#1D1D1F\],
+html[data-theme="claro"] .bg-\[\#1D1D1F\] {
+  background-color: var(--mishiko-banner);
+}
+
+html:not([data-theme]) .bg-\[\#1D1D1F\] .bg-\[\#9E3304\],
+html[data-theme="claro"] .bg-\[\#1D1D1F\] .bg-\[\#9E3304\] {
+  background-color: #BE123C;
+}
+
+html:not([data-theme]) .bg-\[\#1D1D1F\] .hover\:bg-\[\#822802\]:hover,
+html[data-theme="claro"] .bg-\[\#1D1D1F\] .hover\:bg-\[\#822802\]:hover {
+  background-color: #E11D48;
+}
+
+html:not([data-theme]) .bg-\[\#F5F5F7\],
+html[data-theme="claro"] .bg-\[\#F5F5F7\] {
+  background-color: var(--mishiko-parchment);
+}
+
+html:not([data-theme]) .bg-\[\#F5F5F7\]\/80,
+html[data-theme="claro"] .bg-\[\#F5F5F7\]\/80 {
+  background-color: rgba(253, 242, 244, 0.88);
+}
+
+html:not([data-theme]) .bg-\[\#F5F5F7\]\/90,
+html[data-theme="claro"] .bg-\[\#F5F5F7\]\/90 {
+  background-color: rgba(253, 242, 244, 0.94);
+}
+
+html:not([data-theme]) .bg-\[\#9E3304\],
+html[data-theme="claro"] .bg-\[\#9E3304\] {
+  background-color: var(--mishiko-brand);
+}
+
+html:not([data-theme]) .hover\:bg-\[\#822802\]:hover,
+html[data-theme="claro"] .hover\:bg-\[\#822802\]:hover {
+  background-color: var(--mishiko-brand-hover);
+}
+
+html:not([data-theme]) .bg-\[\#9E3304\]\/10,
+html[data-theme="claro"] .bg-\[\#9E3304\]\/10 {
+  background-color: rgba(159, 18, 57, 0.1);
+}
+
+html:not([data-theme]) .text-\[\#9E3304\],
+html[data-theme="claro"] .text-\[\#9E3304\] {
+  color: var(--mishiko-brand);
+}
+
+html:not([data-theme]) .border-\[\#9E3304\],
+html[data-theme="claro"] .border-\[\#9E3304\] {
+  border-color: var(--mishiko-brand);
+}
+
+html:not([data-theme]) .text-\[\#6E6E73\],
+html[data-theme="claro"] .text-\[\#6E6E73\] {
+  color: var(--mishiko-ink-muted);
+}
+
+html:not([data-theme]) .border-black\/\[0\.08\],
+html[data-theme="claro"] .border-black\/\[0\.08\],
+html:not([data-theme]) .border-black\/\[0\.06\],
+html[data-theme="claro"] .border-black\/\[0\.06\] {
+  border-color: var(--mishiko-hairline);
+}
+
+html:not([data-theme]) .bg-\[\#1D1D1F\] .text-amber-400,
+html[data-theme="claro"] .bg-\[\#1D1D1F\] .text-amber-400 {
+  color: #FDA4AF;
+}
+
+/* Theme 2: Negro (Negro Obsidiana + Carmesí / Vino Nikkei #9F1239) */
+html[data-theme="negro"] body {
+  background-color: var(--mishiko-canvas);
+  color: var(--mishiko-ink);
+}
+
+html[data-theme="negro"] .bg-black {
+  background-color: var(--mishiko-chrome);
+}
+
+html[data-theme="negro"] .dark\:bg-\[\#12100E\] {
+  background-color: var(--mishiko-canvas);
+}
+
+html[data-theme="negro"] .dark\:bg-\[\#191614\] {
+  background-color: #160D10;
+}
+
+html[data-theme="negro"] .dark\:bg-\[\#191614\]\/80 {
+  background-color: rgba(22, 13, 16, 0.88);
+}
+
+html[data-theme="negro"] .dark\:bg-\[\#191614\]\/90 {
+  background-color: rgba(22, 13, 16, 0.94);
+}
+
+html[data-theme="negro"] .dark\:bg-\[\#1D1B19\],
+html[data-theme="negro"] .bg-\[\#1D1B19\] {
+  background-color: var(--mishiko-parchment);
+}
+
+html[data-theme="negro"] .dark\:bg-\[\#252220\] {
+  background-color: var(--mishiko-banner);
+}
+
+html[data-theme="negro"] .dark\:bg-\[\#272729\] {
+  background-color: var(--mishiko-pearl);
+}
+
+html[data-theme="negro"] .dark\:hover\:bg-\[\#272729\]:hover,
+html[data-theme="negro"] .dark\:hover\:bg-\[\#2A2A2C\]:hover,
+html[data-theme="negro"] .dark\:hover\:bg-stone-700:hover,
+html[data-theme="negro"] .dark\:hover\:bg-stone-800:hover {
+  background-color: #3A2029;
+}
+
+html[data-theme="negro"] .bg-\[\#9E3304\] {
+  background-color: var(--mishiko-brand);
+}
+
+html[data-theme="negro"] .hover\:bg-\[\#822802\]:hover {
+  background-color: var(--mishiko-brand-hover);
+}
+
+html[data-theme="negro"] .bg-\[\#9E3304\]\/10 {
+  background-color: rgba(159, 18, 57, 0.22);
+}
+
+html[data-theme="negro"] .text-\[\#9E3304\],
+html[data-theme="negro"] .dark\:text-amber-400,
+html[data-theme="negro"] .dark\:text-amber-300,
+html[data-theme="negro"] .text-amber-400 {
+  color: var(--mishiko-brand-on-dark);
+}
+
+html[data-theme="negro"] .dark\:text-amber-200 {
+  color: #FECDD3;
+}
+
+html[data-theme="negro"] .border-\[\#9E3304\],
+html[data-theme="negro"] .dark\:border-amber-400 {
+  border-color: var(--mishiko-brand-on-dark);
+}
+
+html[data-theme="negro"] .dark\:border-white\/\[0\.08\],
+html[data-theme="negro"] .dark\:border-white\/\[0\.1\],
+html[data-theme="negro"] .dark\:border-white\/\[0\.12\],
+html[data-theme="negro"] .dark\:border-white\/\[0\.14\],
+html[data-theme="negro"] .border-white\/\[0\.08\],
+html[data-theme="negro"] .border-white\/\[0\.1\] {
+  border-color: var(--mishiko-hairline);
+}
+
+html[data-theme="negro"] .dark\:text-\[\#A1A1A6\] {
+  color: var(--mishiko-ink-muted);
+}
+
+html[data-theme="negro"] .dark\:text-\[\#CCCCCC\] {
+  color: #E6DADF;
+}
+
+html[data-theme="negro"] .dark\:bg-stone-800 {
+  background-color: #231419;
+}
+
+html[data-theme="negro"] .dark\:bg-stone-900 {
+  background-color: #160D10;
+}
+
+/* Theme 3: Kyoto Matcha & Oro (Crema Washi + Verde Matcha + Dorado Ámbar) */
+html[data-theme="matcha"] body {
+  background-color: var(--mishiko-canvas);
+  color: var(--mishiko-ink);
+}
+
+html[data-theme="matcha"] .bg-white {
+  background-color: var(--mishiko-pearl);
+}
+
+html[data-theme="matcha"] .bg-\[\#F5F5F7\] {
+  background-color: var(--mishiko-parchment);
+}
+
+html[data-theme="matcha"] .bg-\[\#F5F5F7\]\/80 {
+  background-color: rgba(234, 227, 210, 0.86);
+}
+
+html[data-theme="matcha"] .bg-\[\#F5F5F7\]\/90 {
+  background-color: rgba(234, 227, 210, 0.94);
+}
+
+html[data-theme="matcha"] .bg-black {
+  background-color: var(--mishiko-chrome);
+}
+
+html[data-theme="matcha"] .bg-\[\#1D1D1F\] {
+  background-color: var(--mishiko-banner);
+}
+
+html[data-theme="matcha"] .bg-\[\#9E3304\] {
+  background-color: var(--mishiko-brand);
+}
+
+html[data-theme="matcha"] .bg-\[\#1D1D1F\] .bg-\[\#9E3304\] {
+  background-color: var(--mishiko-gold);
+}
+
+html[data-theme="matcha"] .bg-\[\#1D1D1F\] .hover\:bg-\[\#822802\]:hover {
+  background-color: #92400E;
+}
+
+html[data-theme="matcha"] .hover\:bg-\[\#822802\]:hover {
+  background-color: var(--mishiko-brand-hover);
+}
+
+html[data-theme="matcha"] .bg-\[\#9E3304\]\/10 {
+  background-color: rgba(27, 77, 62, 0.12);
+}
+
+html[data-theme="matcha"] .text-\[\#9E3304\] {
+  color: var(--mishiko-brand);
+}
+
+html[data-theme="matcha"] .border-\[\#9E3304\] {
+  border-color: var(--mishiko-brand);
+}
+
+html[data-theme="matcha"] .text-\[\#1D1D1F\] {
+  color: var(--mishiko-ink);
+}
+
+html[data-theme="matcha"] .text-\[\#6E6E73\] {
+  color: var(--mishiko-ink-muted);
+}
+
+html[data-theme="matcha"] .bg-stone-50 {
+  background-color: var(--mishiko-canvas);
+}
+
+html[data-theme="matcha"] .border-black\/\[0\.08\] {
+  border-color: var(--mishiko-hairline);
+}
+
+html[data-theme="matcha"] .dish-card .text-\[\#9E3304\].tabular-nums {
+  color: var(--mishiko-gold);
 }
 
 @media print {

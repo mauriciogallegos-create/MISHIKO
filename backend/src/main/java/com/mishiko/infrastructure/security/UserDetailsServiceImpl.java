@@ -1,7 +1,7 @@
 package com.mishiko.infrastructure.security;
 
 import com.mishiko.domain.model.Usuario;
-import com.mishiko.infrastructure.adapter.out.persistence.UsuarioRepository;
+import com.mishiko.domain.port.out.UsuarioRepositoryPort;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.userdetails.User;
@@ -17,7 +17,7 @@ import java.util.List;
 @RequiredArgsConstructor
 public class UserDetailsServiceImpl implements UserDetailsService {
 
-    private final UsuarioRepository usuarioRepository;
+    private final UsuarioRepositoryPort usuarioRepository;
 
     @Override
     @Transactional(readOnly = true)
@@ -25,7 +25,7 @@ public class UserDetailsServiceImpl implements UserDetailsService {
         Usuario usuario = usuarioRepository.findByEmail(email)
                 .orElseThrow(() -> new UsernameNotFoundException("Usuario no encontrado con email: " + email));
 
-        if (!usuario.getActivo()) {
+        if (!Boolean.TRUE.equals(usuario.getActivo())) {
             throw new UsernameNotFoundException("Usuario desactivado: " + email);
         }
 

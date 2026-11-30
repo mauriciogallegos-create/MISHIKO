@@ -1,3 +1,5 @@
+export type ThemeMode = 'claro' | 'negro' | 'matcha';
+
 export type DishCategory =
   | 'Todos'
   | 'Especialidades'
@@ -29,6 +31,10 @@ export interface Dish {
   modifiers: DishModifier[];
   nightSpecial?: boolean;
   rating?: number;
+  backendId?: number;
+  categoryId?: number;
+  stockPorciones?: number | null;
+  allergens?: string;
 }
 
 export interface CartItem {
@@ -74,6 +80,14 @@ export interface KitchenOrder {
   step: OrderStep;
   items: KdsItem[];
   verificationId: string;
+  backendId?: number;
+  pagado?: boolean;
+  pagoSolicitado?: boolean;
+  metodoPago?: string;
+  propina?: number;
+  tipoComprobante?: string;
+  documentoCliente?: string;
+  razonSocialCliente?: string;
 }
 
 export type TableStatus = 'ocupada' | 'libre' | 'cuenta' | 'reservada';
@@ -85,6 +99,7 @@ export type TableZone =
 
 export interface DiningTable {
   id: string;
+  backendId?: number;
   number: string; // "01".."16"
   label: string; // "Mesa 01", "Barra 14"
   zone: TableZone;
@@ -172,5 +187,70 @@ export interface MichiGesture {
 }
 
 export type DinerTab = 'menu' | 'pedido' | 'michi';
-export type AdminTab = 'kds' | 'catalogo' | 'mesas' | 'seguridad' | 'acceso';
+export type AdminTab = 'kds' | 'caja' | 'catalogo' | 'mesas' | 'acceso';
 export type WorkspaceMode = 'diner' | 'admin';
+
+export interface AuthSession {
+  token: string;
+  email: string;
+  nombre: string;
+  apellido: string;
+  rol: string;
+}
+
+export interface BackendPedido {
+  id: number;
+  numeroPedido: string;
+  estado: 'PENDIENTE' | 'CONFIRMADO' | 'EN_PREPARACION' | 'LISTO' | 'ENTREGADO' | 'CANCELADO';
+  nombreCliente?: string;
+  observaciones?: string;
+  mesaId?: number;
+  mesaNumero?: number;
+  restauranteId?: number;
+  subtotal: number;
+  igv: number;
+  total: number;
+  pagado?: boolean;
+  pagoSolicitado?: boolean;
+  metodoPago?: string;
+  propina?: number;
+  tipoComprobante?: string;
+  documentoCliente?: string;
+  razonSocialCliente?: string;
+  paidAt?: string;
+  createdAt?: string;
+  detalles: {
+    id: number;
+    productoId: number;
+    productoNombre: string;
+    productoImagenUrl?: string;
+    cantidad: number;
+    precioUnitario: number;
+    subtotal: number;
+    observaciones?: string;
+  }[];
+}
+
+export interface CuentaMesaBackend {
+  mesaId: number;
+  mesaNumero: number;
+  restauranteId: number;
+  pedidos: BackendPedido[];
+  subtotalConsumo: number;
+  igvConsumo: number;
+  totalConsumo: number;
+  propinaSugerida: number;
+  pagoSolicitado: boolean;
+  metodoPagoSolicitado?: string | null;
+}
+
+export interface ArqueoCajaBackend {
+  totalVentas: number;
+  costoEstimado: number;
+  margenBruto: number;
+  totalPropinas: number;
+  porMetodoPago: Record<string, number>;
+  pedidosPagadosCount: number;
+  pedidosAbiertosCount: number;
+  cuentasAbiertasMesas: CuentaMesaBackend[];
+}

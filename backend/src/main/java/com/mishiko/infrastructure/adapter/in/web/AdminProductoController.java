@@ -1,25 +1,23 @@
 package com.mishiko.infrastructure.adapter.in.web;
 
-import com.mishiko.application.usecase.ProductoUseCase;
+import com.mishiko.domain.port.in.ProductoUseCase;
+import com.mishiko.infrastructure.adapter.in.web.dto.CategoriaResponse;
 import com.mishiko.infrastructure.adapter.in.web.dto.ProductoResponse;
+import com.mishiko.infrastructure.adapter.in.web.mapper.WebDtoMapper;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
-import jakarta.validation.Valid;
-import jakarta.validation.constraints.NotBlank;
-import jakarta.validation.constraints.NotNull;
-import jakarta.validation.constraints.Size;
-import com.mishiko.infrastructure.adapter.in.web.dto.CategoriaResponse;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Collectors;
 
-/**
- * Controlador REST para administración de productos (ADMIN).
- * Las rutas de lectura pública están en ProductoController.
- */
 @RestController
 @RequestMapping("/admin")
 @RequiredArgsConstructor
@@ -27,6 +25,7 @@ import java.util.Map;
 public class AdminProductoController {
 
     private final ProductoUseCase productoUseCase;
+    private final WebDtoMapper mapper;
 
     public record CrearCategoria(
             @NotNull Long restauranteId,
@@ -37,29 +36,30 @@ public class AdminProductoController {
     @GetMapping("/categorias")
     public ResponseEntity<List<CategoriaResponse>> getCategorias(
             @RequestParam(defaultValue = "1") Long restauranteId) {
-        return ResponseEntity.ok(productoUseCase.getAllCategoriasAdmin(restauranteId));
+        return ResponseEntity.ok(productoUseCase.getAllCategoriasAdmin(restauranteId)
+                .stream().map(mapper::toCategoriaResponse).collect(Collectors.toList()));
     }
 
     @PostMapping("/categorias")
     public ResponseEntity<CategoriaResponse> crearCategoria(@Valid @RequestBody CrearCategoria request) {
-        return ResponseEntity.status(HttpStatus.CREATED)
-                .body(productoUseCase.crearCategoria(
-                        request.restauranteId(),
-                        request.nombre(),
-                        request.descripcion(),
-                        request.ordenDisplay()));
+        var categoria = productoUseCase.crearCategoria(
+                request.restauranteId(),
+                request.nombre(),
+                request.descripcion(),
+                request.ordenDisplay());
+        return ResponseEntity.status(HttpStatus.CREATED).body(mapper.toCategoriaResponse(categoria));
     }
 
     @PutMapping("/categorias/{id}")
     public ResponseEntity<CategoriaResponse> actualizarCategoria(
             @PathVariable Long id,
             @RequestBody Map<String, Object> body) {
-        return ResponseEntity.ok(productoUseCase.actualizarCategoria(id, body));
+        return ResponseEntity.ok(mapper.toCategoriaResponse(productoUseCase.actualizarCategoria(id, body)));
     }
 
     @PatchMapping("/categorias/{id}/toggle")
     public ResponseEntity<CategoriaResponse> toggleCategoria(@PathVariable Long id) {
-        return ResponseEntity.ok(productoUseCase.toggleActivaCategoria(id));
+        return ResponseEntity.ok(mapper.toCategoriaResponse(productoUseCase.toggleActivaCategoria(id)));
     }
 
     @DeleteMapping("/categorias/{id}")
@@ -70,15 +70,14 @@ public class AdminProductoController {
 
     @PostMapping("/productos")
     public ResponseEntity<ProductoResponse> crearProducto(@RequestBody Map<String, Object> body) {
-        ProductoResponse p = productoUseCase.crearProducto(body);
-        return ResponseEntity.status(HttpStatus.CREATED).body(p);
+        return ResponseEntity.status(HttpStatus.CREATED).body(mapper.toProductoResponse(productoUseCase.crearProducto(body)));
     }
 
     @PutMapping("/productos/{id}")
     public ResponseEntity<ProductoResponse> actualizarProducto(
             @PathVariable Long id,
             @RequestBody Map<String, Object> body) {
-        return ResponseEntity.ok(productoUseCase.actualizarProducto(id, body));
+        return ResponseEntity.ok(mapper.toProductoResponse(productoUseCase.actualizarProducto(id, body)));
     }
 
     @DeleteMapping("/productos/{id}")
@@ -90,6 +89,7 @@ public class AdminProductoController {
     @GetMapping("/productos")
     public ResponseEntity<List<ProductoResponse>> getAllProductos(
             @RequestParam(defaultValue = "1") Long restauranteId) {
-        return ResponseEntity.ok(productoUseCase.getTodosProductos(restauranteId));
+        return ResponseEntity.ok(productoUseCase.getTodosProductos(restauranteId)
+                .stream().map(mapper::toProductoResponse).collect(Collectors.toList()));
     }
 }

@@ -71,7 +71,7 @@ export function YapePaymentScreen() {
   /* ── PANTALLA DE ÉXITO ── */
   if (state === 'success') {
     return (
-      <div className="min-h-screen bg-[#160B24] text-white flex flex-col items-center justify-center p-6 relative overflow-hidden select-none">
+      <div className="min-h-[100dvh] w-full bg-[#160B24] text-white flex flex-col items-center justify-center p-6 relative overflow-hidden select-none">
         {/* Glow de fondo */}
         <div className="absolute -top-32 -left-32 w-80 h-80 rounded-full bg-[#742284]/30 blur-3xl" />
         <div className="absolute -bottom-32 -right-32 w-80 h-80 rounded-full bg-[#00D494]/20 blur-3xl" />
@@ -129,7 +129,7 @@ export function YapePaymentScreen() {
   /* ── PANTALLA PROCESANDO ── */
   if (state === 'processing') {
     return (
-      <div className="min-h-screen bg-[#160B24] text-white flex flex-col items-center justify-center p-6 relative">
+      <div className="min-h-[100dvh] w-full bg-[#160B24] text-white flex flex-col items-center justify-center p-6 relative">
         <div className="relative z-10 flex flex-col items-center text-center space-y-4">
           <div className="w-16 h-16 rounded-full border-4 border-purple-500/30 border-t-[#00D494] animate-spin" />
           <h2 className="text-xl font-bold tracking-tight text-white">Conectando con {method === 'yape' ? 'Yape' : 'Plin'}…</h2>
@@ -143,7 +143,7 @@ export function YapePaymentScreen() {
 
   /* ── PANTALLA PRINCIPAL DE PAGO (MATCHING SCREENSHOT) ── */
   return (
-    <div className="min-h-screen bg-[#10071C] text-white flex flex-col items-center justify-center p-4 sm:p-6 relative select-none">
+    <div className="min-h-[100dvh] w-full bg-[#10071C] text-white flex flex-col items-center justify-center p-4 sm:p-6 relative select-none">
       {/* Luces y glows sutiles de fondo */}
       <div className="absolute top-10 left-1/2 -translate-x-1/2 w-96 h-96 bg-[#742284]/20 rounded-full blur-[100px] pointer-events-none" />
 

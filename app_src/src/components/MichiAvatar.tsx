@@ -80,12 +80,12 @@ export const MichiAvatar: React.FC<MichiAvatarProps> = ({
         <img
           src={avatarImg}
           alt={`${config.name} mesero virtual`}
-          className="w-full h-full object-contain p-1 filter drop-shadow-sm select-none"
+          className="w-full h-full object-contain p-1 select-none"
         />
       </div>
       {showBadge && (
         <div
-          className={`-mt-3 relative z-10 inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold shadow-sm whitespace-nowrap ${fur.badgeBg}`}
+          className={`-mt-3 relative z-10 inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold whitespace-nowrap ${fur.badgeBg}`}
         >
           {OUTFIT_ICON[config.outfit]}
           <span>{OUTFIT_LABEL[config.outfit]}</span>

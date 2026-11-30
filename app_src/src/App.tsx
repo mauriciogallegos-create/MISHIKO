@@ -1,71 +1,231 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  Banknote,
   ChefHat,
   KeyRound,
-  LayoutGrid,
+  Maximize2,
+  Minimize2,
   PawPrint,
   QrCode,
   ReceiptText,
-  ShieldCheck,
   Store,
   Utensils,
-  UtensilsCrossed,
 } from 'lucide-react';
-import { AdminCatalogView } from './components/AdminCatalogView';
 import { YapePaymentScreen } from './components/YapePaymentScreen';
-import { AdminKdsView } from './components/AdminKdsView';
-import { AdminSecurityView } from './components/AdminSecurityView';
-import { AdminTablesView } from './components/AdminTablesView';
-import { AdminTerminalLoginView } from './components/AdminTerminalLoginView';
 import { DinerMenuScreen } from './components/DinerMenuScreen';
 import { DinerOrderScreen } from './components/DinerOrderScreen';
 import { MichiHubScreen } from './components/MichiHubScreen';
+import { ThemeSelector } from './components/ThemeSelector';
+import {
+  BackendMenuResponse,
+  BackendMesaResponse,
+  getSavedAuthSession,
+  mishikoApi,
+  saveAuthSession,
+} from './services/api';
 import {
   INITIAL_ALERTS,
   INITIAL_DISHES,
   INITIAL_MICHI_CONFIG,
   INITIAL_ORDERS,
-  INITIAL_STAFF,
   INITIAL_TABLES,
   PAST_VISITS,
 } from './data/mishikoSeed';
 import {
   AdminTab,
+  ArqueoCajaBackend,
+  AuthSession,
+  BackendPedido,
   CartItem,
+  CuentaMesaBackend,
   DinerTab,
   DiningTable,
   Dish,
+  DishCategory,
   DishModifier,
   KdsItem,
   KitchenOrder,
   MichiAlert,
   MichiConfig,
   MichiGesture,
+  OrderStep,
   PastVisit,
-  StaffMember,
+  ThemeMode,
   WorkspaceMode,
 } from './types/mishiko';
 
+const AdminKdsView = lazy(() =>
+  import('./components/AdminKdsView').then((m) => ({ default: m.AdminKdsView })),
+);
+const AdminCajaView = lazy(() =>
+  import('./components/AdminCajaView').then((m) => ({ default: m.AdminCajaView })),
+);
+const AdminCatalogView = lazy(() =>
+  import('./components/AdminCatalogView').then((m) => ({ default: m.AdminCatalogView })),
+);
+const AdminTablesView = lazy(() =>
+  import('./components/AdminTablesView').then((m) => ({ default: m.AdminTablesView })),
+);
+const AdminTerminalLoginView = lazy(() =>
+  import('./components/AdminTerminalLoginView').then((m) => ({ default: m.AdminTerminalLoginView })),
+);
+
+const isThemeMode = (val: string | null): val is ThemeMode =>
+  val === 'claro' || val === 'negro' || val === 'matcha';
+
+const getInitialThemeMode = (): ThemeMode => {
+  if (typeof window === 'undefined') return 'claro';
+  try {
+    const stored = window.localStorage.getItem('mishiko-theme');
+    if (isThemeMode(stored)) return stored;
+  } catch {
+    // Ignore storage read blocks
+  }
+  return window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'negro' : 'claro';
+};
+
+const normalizeName = (s: string) =>
+  s
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .trim();
+
+const mapCategoryName = (catName?: string): Exclude<DishCategory, 'Todos'> => {
+  const n = normalizeName(catName || '');
+  if (n.includes('bebida') || n.includes('coctel')) return 'Bebidas & Cocteles';
+  if (n.includes('postre')) return 'Postres';
+  if (n.includes('entrada')) return 'Entradas';
+  if (n.includes('hamburg')) return 'Hamburguesas';
+  if (n.includes('nikkei') || n.includes('fusion')) return 'Nikkei & Fusión';
+  return 'Especialidades';
+};
+
+const mapEstadoToStep = (estado?: string): OrderStep => {
+  switch (estado) {
+    case 'ENTREGADO':
+      return 5;
+    case 'LISTO':
+      return 4;
+    case 'EN_PREPARACION':
+      return 3;
+    case 'CONFIRMADO':
+      return 2;
+    default:
+      return 1;
+  }
+};
+
+const mapStepToEstado = (step: OrderStep): string => {
+  switch (step) {
+    case 5:
+      return 'ENTREGADO';
+    case 4:
+      return 'LISTO';
+    case 3:
+      return 'EN_PREPARACION';
+    case 2:
+      return 'CONFIRMADO';
+    default:
+      return 'PENDIENTE';
+  }
+};
+
+const mapBackendPedidoToKitchenOrder = (
+  p: BackendPedido,
+  dishesRef: Dish[],
+): KitchenOrder => {
+  const tableNum = String(p.mesaNumero || 4).padStart(2, '0');
+  const code = p.numeroPedido || `PED-${p.id}`;
+  return {
+    id: code.startsWith('#') ? code : `#${code}`,
+    backendId: p.id,
+    shortCode: `#${code}`,
+    ticketControl: `#TK-${p.id}-2026`,
+    tableNumber: tableNum,
+    tableLabel: `Mesa ${tableNum}`,
+    zone: 'Salón Principal',
+    dinerName: p.nombreCliente || 'Comensal en Mesa',
+    waiterName: 'Carlos V.',
+    createdAtLabel: p.createdAt ? p.createdAt.slice(11, 16) : 'En vivo',
+    minutesAgo: 0,
+    step: mapEstadoToStep(p.estado),
+    verificationId: `VERIF-M${tableNum}-${8900 + p.id}`,
+    pagado: Boolean(p.pagado),
+    pagoSolicitado: Boolean(p.pagoSolicitado),
+    metodoPago: p.metodoPago,
+    propina: p.propina,
+    tipoComprobante: p.tipoComprobante,
+    documentoCliente: p.documentoCliente,
+    razonSocialCliente: p.razonSocialCliente,
+    items: (p.detalles || []).map((d) => {
+      const matchedDish = dishesRef.find(
+        (x) =>
+          x.backendId === d.productoId ||
+          normalizeName(x.name) === normalizeName(d.productoNombre),
+      );
+      return {
+        id: `k-${p.id}-${d.id}`,
+        name: d.productoNombre,
+        quantity: d.cantidad,
+        station: matchedDish?.station || 'Estación Caliente',
+        observation: d.observaciones || undefined,
+        subNote: d.observaciones || undefined,
+        completed: p.estado === 'LISTO' || p.estado === 'ENTREGADO',
+        unitPrice: Number(d.precioUnitario),
+      };
+    }),
+  };
+};
+
+function getUrlBootParams(): {
+  initialTable: string;
+  tableLockedByQr: boolean;
+  startInAdmin: boolean;
+} {
+  if (typeof window === 'undefined') {
+    return { initialTable: '04', tableLockedByQr: false, startInAdmin: false };
+  }
+  const params = new URLSearchParams(window.location.search);
+  const mesaParam = params.get('mesa');
+  const modoParam = params.get('modo');
+  const hashAdmin = window.location.hash.startsWith('#admin');
+  const parsedNum = mesaParam ? parseInt(mesaParam, 10) : NaN;
+  const hasValidMesa = !Number.isNaN(parsedNum) && parsedNum > 0;
+  return {
+    initialTable: hasValidMesa ? String(parsedNum).padStart(2, '0') : '04',
+    tableLockedByQr: hasValidMesa,
+    startInAdmin: hashAdmin || modoParam === 'admin',
+  };
+}
+
 function MainApp() {
-  const [workspaceMode, setWorkspaceMode] = useState<WorkspaceMode>('diner');
+  const boot = useMemo(() => getUrlBootParams(), []);
+  const [workspaceMode, setWorkspaceMode] = useState<WorkspaceMode>(
+    boot.startInAdmin ? 'admin' : 'diner',
+  );
   const [dinerTab, setDinerTab] = useState<DinerTab>('menu');
   const [michiSubView, setMichiSubView] = useState<'voz' | 'apariencia' | 'gestos'>('voz');
   const [adminTab, setAdminTab] = useState<AdminTab>('kds');
 
-  // Shared live state across Diner, Michi AI, KDS, Catalog, Tables & Security
-  const [isNightMode, setIsNightMode] = useState(false);
+  // Auth & live backend state
+  const [authSession, setAuthSession] = useState<AuthSession | null>(() => getSavedAuthSession());
+  const [themeMode, setThemeMode] = useState<ThemeMode>(getInitialThemeMode);
+  const isNightMode = themeMode === 'negro';
   const [branch, setBranch] = useState('Mishiko Bistro - Miraflores');
-  const [activeTableNumber, setActiveTableNumber] = useState('04');
+  const [activeTableNumber, setActiveTableNumber] = useState(boot.initialTable);
   const [dishes, setDishes] = useState<Dish[]>(INITIAL_DISHES);
   const [cart, setCart] = useState<CartItem[]>([]);
   const [orders, setOrders] = useState<KitchenOrder[]>(INITIAL_ORDERS);
   const [tables, setTables] = useState<DiningTable[]>(INITIAL_TABLES);
-  const [staff, setStaff] = useState<StaffMember[]>(INITIAL_STAFF);
+  const [cuentaMesa, setCuentaMesa] = useState<CuentaMesaBackend | null>(null);
+  const [resumenCaja, setResumenCaja] = useState<ArqueoCajaBackend | null>(null);
+  const [cajaLoading, setCajaLoading] = useState(false);
   const [alerts, setAlerts] = useState<MichiAlert[]>(INITIAL_ALERTS);
   const [waitlistDishIds, setWaitlistDishIds] = useState<string[]>([]);
   const [michiConfig, setMichiConfig] = useState<MichiConfig>(INITIAL_MICHI_CONFIG);
   const [michiGreeting, setMichiGreeting] = useState(
-    '¡Miau! Bienvenido a Mesa #04. ¿Qué vamos a disfrutar hoy?',
+    `¡Miau! Bienvenido a Mesa #${boot.initialTable}. ¿Qué vamos a disfrutar hoy?`,
   );
   const [operatorBadge, setOperatorBadge] = useState({
     name: 'Chef Admin',
@@ -73,87 +233,97 @@ function MainApp() {
     stationId: 'TER-04',
   });
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [isFullscreen, setIsFullscreen] = useState(false);
 
-  // Sync Tailwind .dark class on <html>
+  const cartCount = useMemo(
+    () => cart.reduce((sum, item) => sum + item.quantity, 0),
+    [cart],
+  );
+
+  const canFullscreen =
+    typeof document !== 'undefined' && Boolean(document.fullscreenEnabled);
+
+  useEffect(() => {
+    const onFullscreenChange = () => {
+      setIsFullscreen(Boolean(document.fullscreenElement));
+    };
+    document.addEventListener('fullscreenchange', onFullscreenChange);
+    return () => document.removeEventListener('fullscreenchange', onFullscreenChange);
+  }, []);
+
+  const toggleFullscreen = async () => {
+    try {
+      if (!document.fullscreenElement) {
+        await document.documentElement.requestFullscreen();
+      } else {
+        await document.exitFullscreen();
+      }
+    } catch (_) {
+      // Ignore if browser blocks fullscreen gesture
+    }
+  };
+
+  const handleChangeTheme = (next: ThemeMode) => {
+    setThemeMode(next);
+    try {
+      window.localStorage.setItem('mishiko-theme', next);
+    } catch {
+      // Ignore storage write blocks; theme still updates in DOM
+    }
+  };
+
+  // Sync theme attributes, Tailwind .dark class, and <meta name="color-scheme">
   useEffect(() => {
     const root = document.documentElement;
-    if (isNightMode) {
+    root.dataset.theme = themeMode;
+    if (themeMode === 'negro') {
       root.classList.add('dark');
     } else {
       root.classList.remove('dark');
     }
-  }, [isNightMode]);
 
-  // Sincronización en vivo KDS en laptops distintas (LAN & Wi-Fi)
-  useEffect(() => {
-    let bc: BroadcastChannel | null = null;
-    try {
-      if (typeof window !== 'undefined' && 'BroadcastChannel' in window) {
-        bc = new BroadcastChannel('mishiko_kds_sync');
-        bc.onmessage = (event) => {
-          if (event.data?.type === 'NEW_ORDER') {
-            const incoming: KitchenOrder = event.data.order;
-            setOrders((prev) => {
-              if (prev.some((o) => o.id === incoming.id)) return prev;
-              return [incoming, ...prev];
-            });
-            showToast(`¡Nueva comanda ${incoming.shortCode} recibida en Cocina KDS! 👨‍🍳`);
-          }
-        };
-      }
-    } catch (_) {}
-
-    const pollId = window.setInterval(async () => {
+    const metaColorScheme = document.querySelector('meta[name="color-scheme"]');
+    if (metaColorScheme) {
+      let hasManualChoice = false;
       try {
-        const res = await fetch('/api/cocina/pedidos');
-        if (res.ok) {
-          const data = await res.json();
-          if (Array.isArray(data) && data.length > 0) {
-            setOrders((prev) => {
-              const prevIds = new Set(prev.map((p) => p.id));
-              const nuevos: KitchenOrder[] = [];
-              data.forEach((p: any) => {
-                const orderId = `#ORD-${p.numeroPedido || p.id}`;
-                if (!prevIds.has(orderId)) {
-                  nuevos.push({
-                    id: orderId,
-                    shortCode: `#${p.numeroPedido || p.id}`,
-                    ticketControl: `#TK-${p.numeroPedido || p.id}-2026`,
-                    tableNumber: String(p.mesaNumero || '04').padStart(2, '0'),
-                    tableLabel: `Mesa ${String(p.mesaNumero || '04').padStart(2, '0')}`,
-                    zone: 'Salón Principal',
-                    dinerName: 'Comensal en Mesa',
-                    waiterName: 'Carlos V.',
-                    createdAtLabel: 'Hace un momento',
-                    minutesAgo: 0,
-                    step: p.estado === 'ENTREGADO' ? 5 : p.estado === 'LISTO' ? 4 : p.estado === 'EN_PREPARACION' ? 3 : 1,
-                    verificationId: `VERIF-M04-${8900 + (p.id || 1)}`,
-                    items: (p.detalles || []).map((d: any, idx: number) => ({
-                      id: `k-${p.id}-${idx}`,
-                      dishId: 'dish-custom',
-                      name: d.productoNombre || 'Plato MISHIKO',
-                      quantity: d.cantidad || 1,
-                      station: 'Estación Caliente' as const,
-                      completed: false,
-                      modifiers: d.notas ? [d.notas] : [],
-                    })),
-                  });
-                }
-              });
-              if (nuevos.length > 0) {
-                showToast(`🔔 ${nuevos.length} comanda(s) nueva(s) en Cocina KDS`);
-                return [...nuevos, ...prev];
-              }
-              return prev;
-            });
-          }
-        }
-      } catch (_) {}
-    }, 3500);
+        hasManualChoice = isThemeMode(window.localStorage.getItem('mishiko-theme'));
+      } catch {
+        hasManualChoice = false;
+      }
+      metaColorScheme.setAttribute(
+        'content',
+        hasManualChoice ? (themeMode === 'negro' ? 'dark' : 'light') : 'light dark',
+      );
+    }
+  }, [themeMode]);
 
+  // Keep OS theme changes (when unpinned) and cross-tab theme updates synced
+  useEffect(() => {
+    const media = window.matchMedia?.('(prefers-color-scheme: dark)');
+    const onSystemChange = (event: MediaQueryListEvent) => {
+      try {
+        if (isThemeMode(window.localStorage.getItem('mishiko-theme'))) return;
+      } catch {
+        // Proceed with system theme update
+      }
+      setThemeMode(event.matches ? 'negro' : 'claro');
+    };
+
+    const onStorageChange = (event: StorageEvent) => {
+      if (event.key === 'mishiko-theme') {
+        if (isThemeMode(event.newValue)) {
+          setThemeMode(event.newValue);
+        } else {
+          setThemeMode(media?.matches ? 'negro' : 'claro');
+        }
+      }
+    };
+
+    media?.addEventListener('change', onSystemChange);
+    window.addEventListener('storage', onStorageChange);
     return () => {
-      window.clearInterval(pollId);
-      if (bc) bc.close();
+      media?.removeEventListener('change', onSystemChange);
+      window.removeEventListener('storage', onStorageChange);
     };
   }, []);
 
@@ -174,19 +344,234 @@ function MainApp() {
     } catch (_) {}
   };
 
-  const showToast = (msg: string) => {
+  const showToast = useCallback((msg: string) => {
     playToastSound();
     setToastMessage(msg);
     window.setTimeout(() => {
       setToastMessage((current) => (current === msg ? null : current));
     }, 3800);
-  };
+  }, []);
 
-  // Active order for the current diner table
+  const syncMenuAndTables = useCallback(async () => {
+    try {
+      const [menuData, mesasData]: [BackendMenuResponse, BackendMesaResponse[]] =
+        await Promise.all([mishikoApi.fetchMenu(1), mishikoApi.fetchMesas(1)]);
+
+      if (menuData?.productos?.length) {
+        setDishes((prevDishes) => {
+          const baseList = prevDishes.length > 0 ? prevDishes : INITIAL_DISHES;
+          const byName = new Map(baseList.map((d) => [normalizeName(d.name), d]));
+          const byId = new Map(
+            baseList.filter((d) => d.backendId != null).map((d) => [d.backendId!, d]),
+          );
+
+          const syncedBackendDishes: Dish[] = menuData.productos.map((bp) => {
+            const match = byId.get(bp.id) ?? byName.get(normalizeName(bp.nombre));
+            const rawImg = bp.imagenUrl
+              ? bp.imagenUrl.startsWith('http') || bp.imagenUrl.startsWith('/')
+                ? bp.imagenUrl
+                : `./${bp.imagenUrl}`
+              : undefined;
+            const validStation = (bp.estacion || match?.station || 'Estación Caliente') as Dish['station'];
+            return {
+              id: match?.id ?? `dish-db-${bp.id}`,
+              backendId: bp.id,
+              categoryId: bp.categoriaId,
+              name: bp.nombre,
+              description: bp.descripcion || match?.description || 'Preparación MISHIKO al momento.',
+              category: match?.category ?? mapCategoryName(bp.categoriaNombre),
+              price: Number(bp.precio),
+              cost: bp.costo != null ? Number(bp.costo) : (match?.cost ?? Number(bp.precio) * 0.35),
+              prepMinutes: bp.tiempoPreparacion ? `${bp.tiempoPreparacion} min` : (match?.prepMinutes ?? '12 min'),
+              image: rawImg || match?.image || INITIAL_DISHES[0].image,
+              available: Boolean(bp.disponible),
+              stockPorciones: bp.stockPorciones ?? null,
+              allergens: bp.alergenos || undefined,
+              highlightLabel: match?.highlightLabel,
+              pairing: match?.pairing,
+              station: validStation,
+              modifiers: match?.modifiers ?? [],
+              nightSpecial: match?.nightSpecial,
+              rating: match?.rating ?? 4.9,
+            };
+          });
+
+          const backendNames = new Set(syncedBackendDishes.map((d) => normalizeName(d.name)));
+          const extras = baseList.filter((d) => !d.backendId && !backendNames.has(normalizeName(d.name)));
+          return [...syncedBackendDishes, ...extras];
+        });
+      }
+
+      if (Array.isArray(mesasData) && mesasData.length > 0) {
+        setTables((prevTables) =>
+          prevTables.map((t) => {
+            const num = parseInt(t.number, 10);
+            const bm = mesasData.find((m) => m.numero === num);
+            return bm ? { ...t, backendId: bm.id } : t;
+          }),
+        );
+      }
+    } catch {
+      // Preserve seed state gracefully when offline
+    }
+  }, []);
+
+  const refreshDinerCuenta = useCallback(async () => {
+    const num = parseInt(activeTableNumber, 10);
+    if (Number.isNaN(num) || num <= 0) return;
+    try {
+      const cuenta = await mishikoApi.fetchCuentaMesa(num, 1);
+      setCuentaMesa(cuenta);
+    } catch {
+      // Ignore if table not mapped yet
+    }
+  }, [activeTableNumber]);
+
+  const refreshAdminOperations = useCallback(async () => {
+    if (!authSession?.token) return;
+    try {
+      setCajaLoading(true);
+      const [cocinaPedidos, cajaResumen] = await Promise.all([
+        mishikoApi.fetchCocinaPedidos(),
+        mishikoApi.fetchResumenCaja(1),
+      ]);
+      if (Array.isArray(cocinaPedidos)) {
+        setOrders((prev) => {
+          const mapped = cocinaPedidos.map((p) => mapBackendPedidoToKitchenOrder(p, dishes));
+          const backendIds = new Set(mapped.map((m) => m.backendId));
+          const localOnly = prev.filter((o) => !o.backendId || !backendIds.has(o.backendId));
+          return mapped.length > 0 ? [...mapped, ...localOnly] : prev;
+        });
+      }
+      setResumenCaja(cajaResumen);
+    } catch {
+      // Session might be expired or role restricted
+    } finally {
+      setCajaLoading(false);
+    }
+  }, [authSession?.token, dishes]);
+
+  // Initial backend boot + URL hash navigation (#admin)
+  useEffect(() => {
+    syncMenuAndTables();
+    refreshDinerCuenta();
+  }, [syncMenuAndTables, refreshDinerCuenta]);
+
+  useEffect(() => {
+    if (workspaceMode === 'admin' && authSession?.token) {
+      refreshAdminOperations();
+    }
+  }, [workspaceMode, authSession?.token, refreshAdminOperations]);
+
+  useEffect(() => {
+    const onHashNav = () => {
+      if (window.location.hash.startsWith('#admin')) {
+        setWorkspaceMode('admin');
+      }
+    };
+    window.addEventListener('hashchange', onHashNav);
+    return () => window.removeEventListener('hashchange', onHashNav);
+  }, []);
+
+  // Multi-device real-time Server-Sent Events (/api/eventos/stream) + BroadcastChannel fallback
+  useEffect(() => {
+    let es: EventSource | null = null;
+    try {
+      es = new EventSource('/api/eventos/stream');
+      es.addEventListener('NEW_ORDER', (e: MessageEvent) => {
+        try {
+          const data = JSON.parse(e.data);
+          showToast(`🔔 Nueva comanda ${data.numeroPedido || ''} en Mesa #${String(data.mesaNumero || 0).padStart(2, '0')}`);
+        } catch {
+          showToast('🔔 Nueva comanda recibida en cocina');
+        }
+        refreshDinerCuenta();
+        refreshAdminOperations();
+      });
+      es.addEventListener('ORDER_STATUS', (e: MessageEvent) => {
+        try {
+          const data = JSON.parse(e.data);
+          if (String(data.mesaNumero || '').padStart(2, '0') === activeTableNumber) {
+            showToast(`👨‍🍳 Pedido ${data.numeroPedido || ''} ahora está: ${data.estado}`);
+          }
+        } catch {
+          // Ignore parse
+        }
+        refreshDinerCuenta();
+        refreshAdminOperations();
+      });
+      es.addEventListener('STOCK_UPDATE', () => {
+        syncMenuAndTables();
+      });
+      es.addEventListener('PAYMENT_REQUESTED', (e: MessageEvent) => {
+        try {
+          const data = JSON.parse(e.data);
+          if (authSession?.token) {
+            showToast(`💳 Mesa #${String(data.mesaNumero || 0).padStart(2, '0')} solicita cuenta (${data.metodoPago})`);
+          }
+        } catch {
+          // Ignore parse
+        }
+        refreshDinerCuenta();
+        refreshAdminOperations();
+      });
+      es.addEventListener('TABLE_PAID', (e: MessageEvent) => {
+        try {
+          const data = JSON.parse(e.data);
+          showToast(`✅ Cuenta cerrada en Mesa #${String(data.mesaNumero || 0).padStart(2, '0')} (${data.metodoPago})`);
+        } catch {
+          // Ignore parse
+        }
+        refreshDinerCuenta();
+        refreshAdminOperations();
+      });
+      es.addEventListener('CALL_WAITER', (e: MessageEvent) => {
+        try {
+          const data = JSON.parse(e.data);
+          if (authSession?.token) {
+            showToast(`🙋 Mesa #${String(data.mesaNumero || 0).padStart(2, '0')} llama al mozo: ${data.motivo || 'Asistencia'}`);
+          }
+        } catch {
+          // Ignore parse
+        }
+      });
+    } catch {
+      // Fallback to BroadcastChannel
+    }
+
+    let bc: BroadcastChannel | null = null;
+    try {
+      if (typeof window !== 'undefined' && 'BroadcastChannel' in window) {
+        bc = new BroadcastChannel('mishiko_kds_sync');
+        bc.onmessage = (event) => {
+          if (event.data?.type === 'NEW_ORDER') {
+            const incoming: KitchenOrder = event.data.order;
+            setOrders((prev) => {
+              if (prev.some((o) => o.id === incoming.id)) return prev;
+              return [incoming, ...prev];
+            });
+          } else if (event.data?.type === 'ORDER_PAID') {
+            refreshDinerCuenta();
+            refreshAdminOperations();
+          }
+        };
+      }
+    } catch (_) {}
+
+    return () => {
+      es?.close();
+      bc?.close();
+    };
+  }, [activeTableNumber, authSession?.token, refreshAdminOperations, refreshDinerCuenta, showToast, syncMenuAndTables]);
+
+  // Active order for the current diner table (prefer live backend open round)
   const activeDinerOrder = useMemo(() => {
+    if (cuentaMesa?.pedidos && cuentaMesa.pedidos.length > 0) {
+      return mapBackendPedidoToKitchenOrder(cuentaMesa.pedidos[0], dishes);
+    }
     const forTable = orders.find((o) => o.tableNumber === activeTableNumber);
     return forTable ?? orders[0];
-  }, [orders, activeTableNumber]);
+  }, [cuentaMesa, dishes, orders, activeTableNumber]);
 
   const outOfStockCount = useMemo(
     () => dishes.filter((d) => !d.available).length,
@@ -198,7 +583,13 @@ function MainApp() {
     dish: Dish,
     quantity: number,
     modifiers: DishModifier[],
+    note?: string,
   ) => {
+    if (!dish.available) {
+      showToast(`${dish.name} está agotado actualmente`);
+      return;
+    }
+    const cleanNote = note?.trim() || undefined;
     const modCost = modifiers.reduce((s, m) => s + m.priceDelta, 0);
     const unitPrice = dish.price + modCost;
     const modKey = modifiers
@@ -210,6 +601,7 @@ function MainApp() {
       const existing = prev.find(
         (c) =>
           c.dishId === dish.id &&
+          (c.note || '') === (cleanNote || '') &&
           c.selectedModifiers
             .map((m) => m.id)
             .sort()
@@ -232,6 +624,7 @@ function MainApp() {
           unitPrice,
           quantity,
           selectedModifiers: modifiers,
+          note: cleanNote,
         },
       ];
     });
@@ -254,24 +647,20 @@ function MainApp() {
     setCart((prev) => prev.filter((c) => c.cartItemId !== cartItemId));
   };
 
-  const handleSubmitCartOrder = () => {
+  const handleSubmitCartOrder = async () => {
     if (cart.length === 0) return;
 
     const newKdsItems: KdsItem[] = cart.map((item) => {
       const dish = dishes.find((d) => d.id === item.dishId);
+      const modsText = item.selectedModifiers.map((m) => m.label).join(', ');
+      const combinedObs = [modsText, item.note].filter(Boolean).join(' · ') || undefined;
       return {
         id: `kds-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
         name: item.name,
         quantity: item.quantity,
         station: dish?.station ?? 'Estación Caliente',
-        subNote:
-          item.selectedModifiers.length > 0
-            ? item.selectedModifiers.map((m) => m.label).join(', ')
-            : undefined,
-        observation:
-          item.selectedModifiers.find((m) =>
-            m.label.toLowerCase().includes('sin '),
-          )?.label ?? undefined,
+        subNote: modsText || undefined,
+        observation: item.note || combinedObs,
         completed: false,
         unitPrice: item.unitPrice,
       };
@@ -281,18 +670,49 @@ function MainApp() {
       (s, it) => s + it.unitPrice * it.quantity,
       0,
     );
-    const nextCodeNum = 86 + orders.length;
-    const shortCode = `#0${nextCodeNum}`;
     const tableObj = tables.find((t) => t.number === activeTableNumber);
+    const fallbackProdId = dishes.find((d) => d.backendId != null)?.backendId ?? 1;
 
-    const newOrder: KitchenOrder = {
-      id: `#ORD-2025-0${nextCodeNum}`,
-      shortCode,
-      ticketControl: `#TK-0${nextCodeNum}-2025`,
+    let createdOrder: KitchenOrder | null = null;
+    try {
+      const backendItems = cart.map((it) => {
+        const matchedDish = dishes.find((d) => d.id === it.dishId);
+        const obs = [
+          ...it.selectedModifiers.map((m) => m.label),
+          ...(it.note ? [`NOTA: ${it.note}`] : []),
+        ].join(' · ');
+        return {
+          productoId: matchedDish?.backendId ?? fallbackProdId,
+          cantidad: it.quantity,
+          observaciones: obs || undefined,
+        };
+      });
+
+      const saved = await mishikoApi.createPedido({
+        mesaId: tableObj?.backendId ?? (parseInt(activeTableNumber, 10) || 4),
+        restauranteId: 1,
+        solicitudId: crypto.randomUUID().replace(/-/g, '').slice(0, 32),
+        nombreCliente: 'Comensal QR',
+        observaciones: `Ronda de Mesa #${activeTableNumber}`,
+        items: backendItems,
+      });
+
+      createdOrder = mapBackendPedidoToKitchenOrder(saved, dishes);
+      syncMenuAndTables();
+      refreshDinerCuenta();
+    } catch (err: any) {
+      showToast(err?.message || 'Pedido enviado en modo local');
+    }
+
+    const nextCodeNum = 86 + orders.length;
+    const finalOrder: KitchenOrder = createdOrder ?? {
+      id: `#ORD-2026-0${nextCodeNum}`,
+      shortCode: `#0${nextCodeNum}`,
+      ticketControl: `#TK-0${nextCodeNum}-2026`,
       tableNumber: activeTableNumber,
       tableLabel: tableObj?.label ?? `Mesa ${activeTableNumber}`,
       zone: tableObj?.zone ?? 'Salón Principal',
-      dinerName: 'Andrea R.',
+      dinerName: 'Comensal QR',
       waiterName: 'Carlos V.',
       createdAtLabel: 'Ahora mismo',
       minutesAgo: 0,
@@ -301,7 +721,10 @@ function MainApp() {
       items: newKdsItems,
     };
 
-    setOrders((prev) => [newOrder, ...prev]);
+    setOrders((prev) => [
+      finalOrder,
+      ...prev.filter((o) => o.id !== finalOrder.id),
+    ]);
     setTables((prev) =>
       prev.map((t) =>
         t.number === activeTableNumber
@@ -317,8 +740,8 @@ function MainApp() {
     setAlerts((prev) => [
       {
         id: `al-${Date.now()}`,
-        title: `Comanda ${shortCode} recibida en cocina`,
-        detail: `${newKdsItems.length} platos enviados a estación FIFO para Mesa #${activeTableNumber}.`,
+        title: `Comanda ${finalOrder.shortCode} recibida en cocina`,
+        detail: `${newKdsItems.length} platos enviados a cocina para Mesa #${activeTableNumber}.`,
         time: 'Ahora',
         unread: true,
       },
@@ -326,33 +749,14 @@ function MainApp() {
     ]);
     setCart([]);
     setDinerTab('pedido');
-    showToast(`Comanda ${shortCode} enviada a Cocina KDS`);
+    showToast(`Comanda ${finalOrder.shortCode} enviada a Cocina KDS`);
 
-    // Sincronizar por BroadcastChannel con otras pestañas/ventanas KDS
     try {
       if (typeof window !== 'undefined' && 'BroadcastChannel' in window) {
         const bc = new BroadcastChannel('mishiko_kds_sync');
-        bc.postMessage({ type: 'NEW_ORDER', order: newOrder });
+        bc.postMessage({ type: 'NEW_ORDER', order: finalOrder });
+        bc.close();
       }
-    } catch (_) {}
-
-    // Sincronizar vía REST con el backend Spring Boot para laptops distintas en red
-    try {
-      fetch('/api/pedidos', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          restauranteId: 1,
-          mesaId: Number(activeTableNumber) || 4,
-          notas: `Comanda de Mesa #${activeTableNumber}`,
-          detalles: newKdsItems.map((it) => ({
-            productoId: 1,
-            cantidad: it.quantity,
-            precioUnitario: 28.0,
-            notas: it.modifiers?.join(', ') || it.name,
-          })),
-        }),
-      }).catch(() => {});
     } catch (_) {}
   };
 
@@ -394,43 +798,130 @@ function MainApp() {
     );
   };
 
-  const handleAdvanceOrderStep = (
+  const handleAdvanceOrderStep = async (
     orderId: string,
     nextStep: KitchenOrder['step'],
   ) => {
+    const target = orders.find((o) => o.id === orderId);
+    if (target?.backendId) {
+      try {
+        await mishikoApi.updatePedidoEstado(
+          target.backendId,
+          mapStepToEstado(nextStep),
+          `Avance desde KDS por ${operatorBadge.name}`,
+        );
+      } catch (err: any) {
+        showToast(err?.message || 'Inicia sesión para actualizar pedidos en el servidor');
+        return;
+      }
+    }
+
     setOrders((prev) =>
       prev.map((ord) => (ord.id === orderId ? { ...ord, step: nextStep } : ord)),
     );
     const stepText =
-      nextStep === 3
-        ? 'En Preparación'
-        : nextStep === 4
-          ? 'Listo en Pase'
-          : 'Entregado en Mesa';
+      nextStep === 2
+        ? 'Confirmado por Cocina'
+        : nextStep === 3
+          ? 'En Preparación'
+          : nextStep === 4
+            ? 'Listo en Pase'
+            : 'Entregado en Mesa';
     showToast(`Comanda actualizada: ${stepText}`);
+    refreshDinerCuenta();
+    refreshAdminOperations();
   };
 
-  const handleRejectOrder = (orderId: string) => {
+  const handleRejectOrder = async (orderId: string) => {
+    const target = orders.find((o) => o.id === orderId);
+    if (target?.backendId) {
+      try {
+        await mishikoApi.updatePedidoEstado(target.backendId, 'CANCELADO', 'Cancelado desde KDS');
+      } catch (err: any) {
+        showToast(err?.message || 'Inicia sesión para cancelar pedidos en el servidor');
+        return;
+      }
+    }
     setOrders((prev) => prev.filter((o) => o.id !== orderId));
     showToast('Comanda cancelada del tablero KDS');
+    refreshAdminOperations();
   };
 
-  // Catalog Handlers
-  const handleToggleDishAvailability = (dishId: string) => {
+  // Catalog Handlers (persisted in BD when authenticated)
+  const handleToggleDishAvailability = async (dishId: string) => {
+    const target = dishes.find((d) => d.id === dishId);
+    if (!target) return;
+    const nextAvail = !target.available;
+    if (target.backendId && authSession?.token) {
+      try {
+        await mishikoApi.updateAdminProducto(target.backendId, { disponible: nextAvail });
+      } catch (err: any) {
+        showToast(err?.message || 'No se pudo actualizar disponibilidad en BD');
+        return;
+      }
+    }
     setDishes((prev) =>
-      prev.map((d) =>
-        d.id === dishId ? { ...d, available: !d.available } : d,
-      ),
+      prev.map((d) => (d.id === dishId ? { ...d, available: nextAvail } : d)),
     );
     showToast('Disponibilidad actualizada en Menú QR');
   };
 
-  const handleAddDish = (dish: Dish) => {
-    setDishes((prev) => [dish, ...prev]);
-    showToast(`${dish.name} publicado en Menú QR`);
+  const handleUpdateDishStock = async (dishId: string, stockPorciones: number | null) => {
+    const target = dishes.find((d) => d.id === dishId);
+    if (!target) return;
+    if (target.backendId && authSession?.token) {
+      try {
+        await mishikoApi.updateAdminProducto(target.backendId, {
+          stockPorciones: stockPorciones === null ? '' : stockPorciones,
+        });
+      } catch (err: any) {
+        showToast(err?.message || 'No se pudo guardar el stock');
+        return;
+      }
+    }
+    setDishes((prev) =>
+      prev.map((d) =>
+        d.id === dishId
+          ? {
+              ...d,
+              stockPorciones,
+              available: stockPorciones === 0 ? false : stockPorciones != null && stockPorciones > 0 ? true : d.available,
+            }
+          : d,
+      ),
+    );
+    showToast(
+      stockPorciones === null
+        ? `${target.name}: stock ilimitado`
+        : `${target.name}: ${stockPorciones} porciones disponibles`,
+    );
   };
 
-  // Table Handlers
+  const handleAddDish = async (dish: Dish) => {
+    let created = dish;
+    if (authSession?.token) {
+      try {
+        const res: any = await mishikoApi.createAdminProducto({
+          restauranteId: 1,
+          categoriaId: dish.categoryId ?? 2,
+          nombre: dish.name,
+          descripcion: dish.description,
+          precio: dish.price,
+          costo: dish.cost,
+          stockPorciones: dish.stockPorciones ?? null,
+          estacion: dish.station,
+          disponible: dish.available,
+        });
+        created = { ...dish, backendId: res.id, categoryId: res.categoriaId };
+      } catch (err: any) {
+        showToast(err?.message || 'Guardado solo localmente');
+      }
+    }
+    setDishes((prev) => [created, ...prev]);
+    showToast(`${created.name} publicado en Menú QR`);
+  };
+
+  // Table & Caja Handlers
   const handleReleaseTable = (tableId: string) => {
     setTables((prev) =>
       prev.map((t) =>
@@ -452,28 +943,66 @@ function MainApp() {
     showToast(`Vista Comensal cambiada a Mesa #${tableNumber}`);
   };
 
-  // Security Handlers
-  const handleToggleJwtStatus = (staffId: string) => {
-    setStaff((prev) =>
-      prev.map((s) =>
-        s.id === staffId
-          ? {
-              ...s,
-              jwtStatus: s.jwtStatus === 'activa' ? 'revocada' : 'activa',
-              remainingLabel:
-                s.jwtStatus === 'activa'
-                  ? 'Revocada / Desconectado'
-                  : 'Activa (60m restantes)',
-            }
-          : s,
-      ),
-    );
-    showToast('Estado de sesión JWT actualizado');
+  const handleCallWaiter = async () => {
+    const num = parseInt(activeTableNumber, 10) || 4;
+    try {
+      await mishikoApi.llamarMozo(num, `Asistencia solicitada en Mesa #${activeTableNumber}`);
+    } catch {
+      // Ignore network fallback
+    }
+    showToast(`Mozo notificado para Mesa #${activeTableNumber}`);
   };
 
-  const handleAddStaffMember = (member: StaffMember) => {
-    setStaff((prev) => [member, ...prev]);
-    showToast(`Credencial emitida para ${member.name}`);
+  const handleRequestTablePayment = async (payload: {
+    metodoPago: string;
+    propina: number;
+    tipoComprobante: string;
+    documentoCliente?: string;
+    razonSocialCliente?: string;
+  }) => {
+    const num = parseInt(activeTableNumber, 10) || 4;
+    try {
+      const updated = await mishikoApi.solicitarPagoMesa(num, payload);
+      setCuentaMesa(updated);
+      setTables((prev) =>
+        prev.map((t) => (t.number === activeTableNumber ? { ...t, status: 'cuenta' } : t)),
+      );
+      showToast(`Solicitud de cuenta (${payload.metodoPago}) enviada a Caja`);
+    } catch (err: any) {
+      showToast(err?.message || 'No hay consumos abiertos en el servidor para esta mesa');
+    }
+  };
+
+  const handleConfirmTablePayment = async (
+    mesaNumero: number,
+    payload: {
+      metodoPago: string;
+      montoRecibido?: number;
+      propina: number;
+      tipoComprobante: string;
+      documentoCliente?: string;
+      razonSocialCliente?: string;
+    },
+  ) => {
+    try {
+      const res = await mishikoApi.registrarPagoMesa(mesaNumero, payload);
+      const tableCode = String(mesaNumero).padStart(2, '0');
+      setTables((prev) =>
+        prev.map((t) =>
+          t.number === tableCode
+            ? { ...t, status: 'libre', activeTotal: 0, activeMinutes: 0, note: undefined }
+            : t,
+        ),
+      );
+      await Promise.all([refreshAdminOperations(), refreshDinerCuenta()]);
+      showToast(
+        `Cobro confirmado Mesa #${tableCode}: S/ ${res.totalCobrado.toFixed(2)} (${res.metodoPago})`,
+      );
+      return res;
+    } catch (err: any) {
+      showToast(err?.message || 'Error al registrar el cobro en caja');
+      return null;
+    }
   };
 
   // Michi Handlers
@@ -490,7 +1019,6 @@ function MainApp() {
     items.forEach((item) =>
       handleAddToCart(item.dish, item.quantity, item.modifiers),
     );
-    setDinerTab('menu');
     showToast(`${items.length} ítems de voz agregados a tu bandeja`);
   };
 
@@ -502,103 +1030,147 @@ function MainApp() {
 
   const ADMIN_NAV: { key: AdminTab; label: string; icon: React.ReactNode }[] = [
     { key: 'kds', label: 'Cocina KDS', icon: <ChefHat className="w-4 h-4" /> },
+    { key: 'caja', label: 'Caja & Cierre', icon: <Banknote className="w-4 h-4" /> },
     { key: 'catalogo', label: 'Catálogo & Menú', icon: <Utensils className="w-4 h-4" /> },
     { key: 'mesas', label: 'Mesas & QR', icon: <QrCode className="w-4 h-4" /> },
-    { key: 'seguridad', label: 'Seguridad & JWT', icon: <ShieldCheck className="w-4 h-4" /> },
     { key: 'acceso', label: 'Acceso Turno', icon: <KeyRound className="w-4 h-4" /> },
   ];
 
   return (
-    <div className="min-h-screen bg-[#FAF8F5] dark:bg-[#12100E] text-stone-900 dark:text-stone-100 transition-colors">
+    <div className="min-h-[100dvh] w-full flex flex-col bg-[var(--mishiko-canvas)] text-[#1D1D1F] dark:text-[#F5F5F7] transition-colors">
       {/* DINER WORKSPACE */}
       {workspaceMode === 'diner' ? (
         <>
-          {/* Clean 3-Zone Top Navigation Bar */}
-          <header className="sticky top-0 z-40 h-16 bg-white/90 dark:bg-[#191614]/90 backdrop-blur-md border-b border-stone-200 dark:border-stone-800">
-            <div className="max-w-7xl mx-auto h-full px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-8">
-              {/* Zone 1: Brand Wordmark & Mascot Logo */}
+          {/* Row 1: Apple Global Nav (True Black 44px) */}
+          <header className="sticky top-0 z-40 safe-top-bar">
+            <div className="w-full bg-black text-white min-h-[44px] fluid-shell-pad flex flex-wrap items-center justify-between gap-3">
               <button
                 type="button"
                 onClick={() => setDinerTab('menu')}
-                className="inline-flex items-center gap-2.5 whitespace-nowrap shrink-0 hover:opacity-90 transition-opacity"
+                className="inline-flex items-center gap-2 whitespace-nowrap shrink-0 my-1 px-2.5 py-1 rounded-full bg-white hover:opacity-90 transition-opacity"
               >
                 <img
                   src="./assets/logo.png"
                   alt="MISHIKO - Smart Dining & Michi"
-                  className="h-9 sm:h-10 w-auto object-contain filter drop-shadow-sm"
+                  className="h-6 sm:h-7 w-auto object-contain"
                 />
               </button>
 
-              {/* Zone 2: Desktop Single-Line Nav Links */}
               <nav
-                className="hidden md:flex items-center gap-6 text-sm font-semibold"
+                className="hidden md:flex items-center gap-6 lg:gap-8 text-xs font-normal tracking-[-0.01em] flex-wrap"
                 aria-label="Navegación principal"
               >
                 <button
                   type="button"
+                  aria-current={dinerTab === 'menu' ? 'page' : undefined}
                   onClick={() => setDinerTab('menu')}
-                  className={`py-1 border-b-2 transition-colors whitespace-nowrap shrink-0 ${
+                  className={`min-h-[44px] inline-flex items-center border-b-2 transition-colors whitespace-nowrap shrink-0 ${
                     dinerTab === 'menu'
-                      ? 'border-[#9E3304] text-[#9E3304] dark:border-amber-400 dark:text-amber-400'
-                      : 'border-transparent text-stone-600 dark:text-stone-300 hover:text-stone-900 dark:hover:text-white'
+                      ? 'border-[#F59E0B] text-white font-semibold'
+                      : 'border-transparent text-white/80 hover:text-white'
                   }`}
                 >
                   Menú
                 </button>
                 <button
                   type="button"
+                  aria-current={dinerTab === 'pedido' ? 'page' : undefined}
                   onClick={() => setDinerTab('pedido')}
-                  className={`py-1 border-b-2 transition-colors whitespace-nowrap shrink-0 ${
+                  className={`min-h-[44px] inline-flex items-center border-b-2 transition-colors whitespace-nowrap shrink-0 ${
                     dinerTab === 'pedido'
-                      ? 'border-[#9E3304] text-[#9E3304] dark:border-amber-400 dark:text-amber-400'
-                      : 'border-transparent text-stone-600 dark:text-stone-300 hover:text-stone-900 dark:hover:text-white'
+                      ? 'border-[#F59E0B] text-white font-semibold'
+                      : 'border-transparent text-white/80 hover:text-white'
                   }`}
                 >
                   Mi Pedido
                 </button>
                 <button
                   type="button"
+                  aria-current={dinerTab === 'michi' ? 'page' : undefined}
                   onClick={() => openMichiTab('voz')}
-                  className={`py-1 border-b-2 transition-colors whitespace-nowrap shrink-0 ${
+                  className={`min-h-[44px] inline-flex items-center border-b-2 transition-colors whitespace-nowrap shrink-0 ${
                     dinerTab === 'michi'
-                      ? 'border-[#9E3304] text-[#9E3304] dark:border-amber-400 dark:text-amber-400'
-                      : 'border-transparent text-stone-600 dark:text-stone-300 hover:text-stone-900 dark:hover:text-white'
+                      ? 'border-[#F59E0B] text-white font-semibold'
+                      : 'border-transparent text-white/80 hover:text-white'
                   }`}
                 >
                   {michiConfig.name} AI
                 </button>
-                <button
-                  type="button"
-                  onClick={() => setWorkspaceMode('admin')}
-                  className="py-1 border-b-2 border-transparent text-stone-600 dark:text-stone-300 hover:text-stone-900 dark:hover:text-white transition-colors whitespace-nowrap shrink-0"
-                >
-                  Operación OS
-                </button>
               </nav>
 
-              {/* Zone 3: Single Primary Action */}
-              <div className="shrink-0">
+              <div className="flex items-center gap-2 shrink-0">
+                <span className="hidden sm:inline-flex items-center px-2.5 py-1 rounded-[8px] bg-[#1D1D1F] text-white/90 text-xs tabular-nums whitespace-nowrap">
+                  Mesa #{activeTableNumber}
+                </span>
+                {canFullscreen && (
+                  <button
+                    type="button"
+                    onClick={toggleFullscreen}
+                    aria-label={isFullscreen ? 'Salir de pantalla completa' : 'Ver en pantalla completa'}
+                    title={isFullscreen ? 'Salir de pantalla completa' : 'Pantalla completa'}
+                    className="inline-flex items-center justify-center w-9 h-9 rounded-[8px] bg-[#1D1D1F] text-white/90 hover:text-white transition-colors shrink-0"
+                  >
+                    {isFullscreen ? (
+                      <Minimize2 className="w-4 h-4" aria-hidden="true" />
+                    ) : (
+                      <Maximize2 className="w-4 h-4" aria-hidden="true" />
+                    )}
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {/* Row 2: Apple Sub-Nav Frosted (52px) */}
+            <div className="w-full min-h-[52px] bg-[#F5F5F7]/80 dark:bg-[#191614]/80 apple-frosted border-b border-black/[0.08] dark:border-white/[0.08] fluid-shell-pad py-1.5 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-baseline gap-3 min-w-0">
+                <span className="text-[19px] sm:text-[21px] font-semibold tracking-[-0.012em] text-[#1D1D1F] dark:text-white truncate">
+                  {dinerTab === 'menu'
+                    ? 'Carta MISHIKO'
+                    : dinerTab === 'pedido'
+                      ? 'Mi Comanda'
+                      : `${michiConfig.name} AI`}
+                </span>
+                <span className="hidden sm:inline text-xs text-[#6E6E73] dark:text-[#A1A1A6] truncate">
+                  {branch}
+                </span>
+              </div>
+
+              <div className="flex items-center gap-2.5 shrink-0">
+                <div className="hidden lg:block">
+                  <ThemeSelector theme={themeMode} onChange={handleChangeTheme} compact />
+                </div>
+                {cartCount > 0 && dinerTab !== 'pedido' && (
+                  <button
+                    type="button"
+                    onClick={() => setDinerTab('pedido')}
+                    className="hidden sm:inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-white dark:bg-[#272729] border border-black/[0.08] dark:border-white/[0.12] text-xs font-semibold text-[#1D1D1F] dark:text-white min-h-[36px] whitespace-nowrap"
+                  >
+                    <ReceiptText className="w-3.5 h-3.5 text-[#9E3304] dark:text-amber-400" aria-hidden="true" />
+                    <span className="tabular-nums">Bandeja ({cartCount})</span>
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => openMichiTab('voz')}
-                  className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-violet-100 dark:bg-violet-950/60 text-violet-800 dark:text-violet-200 text-xs font-bold hover:bg-violet-200 dark:hover:bg-violet-900/70 transition-colors min-h-[40px] whitespace-nowrap shrink-0"
+                  className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-[#9E3304] hover:bg-[#822802] text-white text-xs sm:text-sm font-normal min-h-[36px] whitespace-nowrap shrink-0 transition-colors"
                 >
-                  <PawPrint className="w-4 h-4" />
-                  <span>{michiConfig.name} AI</span>
+                  <PawPrint className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Hablar con {michiConfig.name}</span>
                 </button>
               </div>
             </div>
           </header>
 
           {/* Active Diner Screen */}
-          <main>
+          <main className="flex-1 w-full min-w-0 flex flex-col">
             {dinerTab === 'menu' && (
               <DinerMenuScreen
                 dishes={dishes}
                 cart={cart}
                 tableNumber={activeTableNumber}
                 isNightMode={isNightMode}
-                onToggleNightMode={() => setIsNightMode((v) => !v)}
+                themeMode={themeMode}
+                onChangeTheme={handleChangeTheme}
                 michiConfig={michiConfig}
                 michiGreeting={michiGreeting}
                 waitlistDishIds={waitlistDishIds}
@@ -615,13 +1187,14 @@ function MainApp() {
             {dinerTab === 'pedido' && (
               <DinerOrderScreen
                 activeOrder={activeDinerOrder}
+                cuentaMesa={cuentaMesa}
+                tableNumber={activeTableNumber}
                 pastVisits={PAST_VISITS}
                 alerts={alerts}
                 dishes={dishes}
                 onRepeatVisit={handleRepeatVisit}
-                onCallWaiter={() =>
-                  showToast(`Mozo ${activeDinerOrder.waiterName} notificado para Mesa #${activeTableNumber}`)
-                }
+                onCallWaiter={handleCallWaiter}
+                onRequestPayment={handleRequestTablePayment}
                 onMarkAlertsRead={() =>
                   setAlerts((prev) => prev.map((a) => ({ ...a, unread: false })))
                 }
@@ -643,73 +1216,115 @@ function MainApp() {
             )}
           </main>
 
-          {/* Mobile Bottom Tab Bar (Menú · Mi Pedido · Michi · Admin) */}
+          <footer className="hidden md:flex items-center justify-between fluid-shell-pad py-4 border-t border-black/[0.06] dark:border-white/[0.08] text-[11px] text-[#6E6E73] dark:text-[#A1A1A6]">
+            <span>
+              MISHIKO Bistro · Mesa #{activeTableNumber}
+              {boot.tableLockedByQr ? ' (Vinculada por QR)' : ''}
+            </span>
+            <a
+              href="#admin"
+              onClick={(e) => {
+                e.preventDefault();
+                window.location.hash = 'admin';
+                setWorkspaceMode('admin');
+              }}
+              className="hover:underline"
+            >
+              Acceso Personal
+            </a>
+          </footer>
+
+          {/* Mobile Bottom Tab Bar (Menú · Mi Pedido · Michi) */}
           <nav
             aria-label="Navegación móvil"
-            className="md:hidden fixed bottom-0 left-0 right-0 z-40 h-16 bg-white/95 dark:bg-[#191614]/95 backdrop-blur-md border-t border-stone-200 dark:border-stone-800 grid grid-cols-4 items-center"
+            className="md:hidden fixed bottom-0 left-0 right-0 z-40 min-h-16 safe-bottom-bar bg-[#F5F5F7]/90 dark:bg-[#191614]/90 apple-frosted border-t border-black/[0.08] dark:border-white/[0.08] grid grid-cols-3 items-center"
           >
             <button
               type="button"
+              aria-current={dinerTab === 'menu' ? 'page' : undefined}
               onClick={() => setDinerTab('menu')}
-              className={`flex flex-col items-center justify-center h-full text-[11px] font-semibold ${
+              className={`flex flex-col items-center justify-center min-h-[48px] py-1.5 text-[11px] ${
                 dinerTab === 'menu'
-                  ? 'text-[#9E3304] dark:text-amber-400'
-                  : 'text-stone-500 dark:text-stone-400'
+                  ? 'font-semibold text-[#9E3304] dark:text-amber-400'
+                  : 'font-normal text-[#6E6E73] dark:text-[#A1A1A6]'
               }`}
             >
-              <Utensils className="w-5 h-5 mb-0.5" />
+              <Utensils className="w-5 h-5 mb-0.5" aria-hidden="true" />
               <span>Menú</span>
             </button>
             <button
               type="button"
+              aria-current={dinerTab === 'pedido' ? 'page' : undefined}
               onClick={() => setDinerTab('pedido')}
-              className={`flex flex-col items-center justify-center h-full text-[11px] font-semibold ${
+              className={`flex flex-col items-center justify-center min-h-[48px] py-1.5 text-[11px] ${
                 dinerTab === 'pedido'
-                  ? 'text-[#9E3304] dark:text-amber-400'
-                  : 'text-stone-500 dark:text-stone-400'
+                  ? 'font-semibold text-[#9E3304] dark:text-amber-400'
+                  : 'font-normal text-[#6E6E73] dark:text-[#A1A1A6]'
               }`}
             >
-              <ReceiptText className="w-5 h-5 mb-0.5" />
+              <ReceiptText className="w-5 h-5 mb-0.5" aria-hidden="true" />
               <span>Mi Pedido</span>
             </button>
             <button
               type="button"
+              aria-current={dinerTab === 'michi' ? 'page' : undefined}
               onClick={() => openMichiTab('voz')}
-              className={`flex flex-col items-center justify-center h-full text-[11px] font-semibold ${
+              className={`flex flex-col items-center justify-center min-h-[48px] py-1.5 text-[11px] ${
                 dinerTab === 'michi'
-                  ? 'text-[#9E3304] dark:text-amber-400'
-                  : 'text-stone-500 dark:text-stone-400'
+                  ? 'font-semibold text-[#9E3304] dark:text-amber-400'
+                  : 'font-normal text-[#6E6E73] dark:text-[#A1A6]'
               }`}
             >
-              <PawPrint className="w-5 h-5 mb-0.5" />
+              <PawPrint className="w-5 h-5 mb-0.5" aria-hidden="true" />
               <span>{michiConfig.name}</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setWorkspaceMode('admin')}
-              className="flex flex-col items-center justify-center h-full text-[11px] font-semibold text-stone-500 dark:text-stone-400"
-            >
-              <LayoutGrid className="w-5 h-5 mb-0.5" />
-              <span>Admin</span>
             </button>
           </nav>
         </>
+      ) : !authSession ? (
+        /* PROTECTED ADMIN AUTH GATE */
+        <div className="min-h-[100dvh] w-full bg-[#F5F5F7] dark:bg-[#12100E] fluid-shell-pad py-10">
+          <Suspense
+            fallback={
+              <div className="py-20 text-center text-sm text-stone-500">
+                Cargando portal de acceso...
+              </div>
+            }
+          >
+            <AdminTerminalLoginView
+              currentSession={null}
+              onAuthenticated={(session, profile) => {
+                setAuthSession(session);
+                setOperatorBadge(profile);
+                if (session.rol === 'COCINA') setAdminTab('kds');
+                showToast(`Sesión iniciada: ${profile.name} (${session.rol})`);
+              }}
+              onLogout={() => {
+                saveAuthSession(null);
+                setAuthSession(null);
+              }}
+              onBackToDiner={() => {
+                window.location.hash = '';
+                setWorkspaceMode('diner');
+              }}
+            />
+          </Suspense>
+        </div>
       ) : (
         /* ADMIN & OPERATIONS SMART DINING OS WORKSPACE */
-        <div className="min-h-screen flex flex-col lg:flex-row">
+        <div className="min-h-[100dvh] w-full flex flex-col lg:flex-row bg-[#F5F5F7] dark:bg-[#12100E]">
           {/* Desktop Sidebar */}
-          <aside className="hidden lg:flex lg:w-64 lg:flex-col lg:fixed lg:inset-y-0 bg-white dark:bg-[#191614] border-r border-stone-200 dark:border-stone-800 p-5 justify-between">
+          <aside className="hidden lg:flex lg:w-64 xl:w-72 lg:flex-col lg:fixed lg:inset-y-0 bg-white dark:bg-[#191614] border-r border-black/[0.08] dark:border-white/[0.08] p-6 justify-between">
             <div className="space-y-6">
               <div className="flex items-center px-1">
                 <img
                   src="./assets/logo.png"
                   alt="MISHIKO - Operación & KDS"
-                  className="h-9 w-auto object-contain filter drop-shadow-sm"
+                  className="h-9 w-auto object-contain"
                 />
               </div>
 
               <div className="space-y-1">
-                <div className="px-3 pb-2 text-[11px] font-bold tracking-wider text-stone-400">
+                <div className="px-3 pb-2 text-[11px] font-semibold tracking-wider text-[#6E6E73] dark:text-[#A1A1A6]">
                   OPERACIÓN & SISTEMA
                 </div>
                 {ADMIN_NAV.map((item) => {
@@ -718,11 +1333,12 @@ function MainApp() {
                     <button
                       key={item.key}
                       type="button"
+                      aria-current={active ? 'page' : undefined}
                       onClick={() => setAdminTab(item.key)}
-                      className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-xs font-semibold transition-colors min-h-[42px] whitespace-nowrap ${
+                      className={`w-full flex items-center gap-3 px-4 py-2.5 rounded-full text-xs font-semibold transition-colors min-h-[42px] whitespace-nowrap ${
                         active
                           ? 'bg-[#9E3304] text-white'
-                          : 'text-stone-700 dark:text-stone-300 hover:bg-stone-100 dark:hover:bg-stone-800'
+                          : 'text-[#1D1D1F] dark:text-[#F5F5F7] hover:bg-[#F5F5F7] dark:hover:bg-[#272729]'
                       }`}
                     >
                       {item.icon}
@@ -733,28 +1349,28 @@ function MainApp() {
               </div>
             </div>
 
-            <div className="rounded-xl bg-stone-50 dark:bg-stone-800/60 border border-stone-200 dark:border-stone-800 p-3.5 space-y-1">
-              <div className="text-xs font-bold text-stone-900 dark:text-stone-100">
+            <div className="rounded-[18px] bg-[#F5F5F7] dark:bg-[#252220] border border-black/[0.08] dark:border-white/[0.08] p-4 space-y-1">
+              <div className="text-xs font-semibold text-[#1D1D1F] dark:text-white">
                 Servicio en Vivo
               </div>
-              <div className="text-[11px] text-stone-500 dark:text-stone-400 tabular-nums">
+              <div className="text-[11px] text-[#6E6E73] dark:text-[#A1A1A6] tabular-nums">
                 {tables.filter((t) => t.status === 'ocupada').length} Mesas Activas · KDS Sincronizado
               </div>
             </div>
           </aside>
 
           {/* Main Admin Area */}
-          <div className="flex-1 lg:pl-64 flex flex-col min-w-0">
-            {/* Admin Top Bar */}
-            <header className="sticky top-0 z-30 h-16 bg-white/90 dark:bg-[#191614]/90 backdrop-blur-md border-b border-stone-200 dark:border-stone-800 px-4 sm:px-8 flex items-center justify-between gap-4">
+          <div className="flex-1 lg:pl-64 xl:pl-72 flex flex-col min-w-0 w-full">
+            {/* Admin Top Bar (Frosted) */}
+            <header className="sticky top-0 z-30 min-h-[52px] safe-top-bar bg-[#F5F5F7]/80 dark:bg-[#191614]/80 apple-frosted border-b border-black/[0.08] dark:border-white/[0.08] fluid-shell-pad py-2 flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-3 min-w-0">
-                <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-stone-100 dark:bg-stone-800 text-xs font-semibold">
-                  <Store className="w-3.5 h-3.5 text-[#9E3304] dark:text-amber-400 shrink-0" />
+                <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-white dark:bg-[#272729] border border-black/[0.08] dark:border-white/[0.1] text-xs font-semibold max-w-full">
+                  <Store className="w-3.5 h-3.5 text-[#9E3304] dark:text-amber-400 shrink-0" aria-hidden="true" />
                   <select
                     aria-label="Seleccionar sucursal"
                     value={branch}
                     onChange={(e) => setBranch(e.target.value)}
-                    className="bg-transparent focus:outline-none text-stone-800 dark:text-stone-100"
+                    className="bg-transparent focus:outline-none text-[#1D1D1F] dark:text-white min-w-0 max-w-[180px] sm:max-w-none"
                   >
                     <option value="Mishiko Bistro - Miraflores">
                       Mishiko Bistro - Miraflores
@@ -764,34 +1380,56 @@ function MainApp() {
                     </option>
                   </select>
                 </div>
-                <span className="hidden sm:inline text-xs text-stone-500 dark:text-stone-400 truncate">
+                <span className="hidden sm:inline text-xs text-[#6E6E73] dark:text-[#A1A1A6] truncate">
                   {operatorBadge.name} · {operatorBadge.roleTitle}
                 </span>
               </div>
 
-              <button
-                type="button"
-                onClick={() => setWorkspaceMode('diner')}
-                className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#9E3304] hover:bg-[#822802] text-white text-xs font-semibold min-h-[40px] whitespace-nowrap shrink-0"
-              >
-                <QrCode className="w-4 h-4" />
-                <span>Vista Comensal QR</span>
-              </button>
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <ThemeSelector theme={themeMode} onChange={handleChangeTheme} compact />
+                {canFullscreen && (
+                  <button
+                    type="button"
+                    onClick={toggleFullscreen}
+                    aria-label={isFullscreen ? 'Salir de pantalla completa' : 'Ver en pantalla completa'}
+                    title={isFullscreen ? 'Salir de pantalla completa' : 'Pantalla completa'}
+                    className="inline-flex items-center justify-center w-10 h-10 rounded-full border border-black/[0.08] dark:border-white/[0.12] bg-white dark:bg-[#272729] text-[#1D1D1F] dark:text-white hover:bg-stone-100 dark:hover:bg-stone-800 transition-colors shrink-0"
+                  >
+                    {isFullscreen ? (
+                      <Minimize2 className="w-4 h-4" aria-hidden="true" />
+                    ) : (
+                      <Maximize2 className="w-4 h-4" aria-hidden="true" />
+                    )}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    window.location.hash = '';
+                    setWorkspaceMode('diner');
+                  }}
+                  className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-[#9E3304] hover:bg-[#822802] text-white text-xs font-normal min-h-[40px] whitespace-nowrap shrink-0"
+                >
+                  <QrCode className="w-4 h-4" aria-hidden="true" />
+                  <span>Vista Comensal QR</span>
+                </button>
+              </div>
             </header>
 
             {/* Mobile Admin Horizontal Tabs */}
-            <div className="lg:hidden px-4 py-2.5 bg-white dark:bg-[#191614] border-b border-stone-200 dark:border-stone-800 flex items-center gap-2 overflow-x-auto no-scrollbar">
+            <div className="lg:hidden fluid-shell-pad py-2.5 bg-white dark:bg-[#191614] border-b border-black/[0.08] dark:border-white/[0.08] flex items-center gap-2 overflow-x-auto no-scrollbar">
               {ADMIN_NAV.map((item) => {
                 const active = adminTab === item.key;
                 return (
                   <button
                     key={item.key}
                     type="button"
+                    aria-current={active ? 'page' : undefined}
                     onClick={() => setAdminTab(item.key)}
-                    className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 ${
+                    className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-xs font-semibold whitespace-nowrap shrink-0 min-h-[40px] ${
                       active
                         ? 'bg-[#9E3304] text-white'
-                        : 'bg-stone-100 dark:bg-stone-800 text-stone-700 dark:text-stone-300'
+                        : 'bg-[#F5F5F7] dark:bg-[#272729] text-[#1D1D1F] dark:text-[#F5F5F7]'
                     }`}
                   >
                     {item.icon}
@@ -801,51 +1439,68 @@ function MainApp() {
               })}
             </div>
 
-            <main className="flex-1 p-4 sm:p-8 max-w-7xl w-full mx-auto">
-              {adminTab === 'kds' && (
-                <AdminKdsView
-                  orders={orders}
-                  outOfStockCount={outOfStockCount}
-                  onToggleItemDone={handleToggleKdsItemDone}
-                  onAdvanceOrderStep={handleAdvanceOrderStep}
-                  onRejectOrder={handleRejectOrder}
-                />
-              )}
+            <main className="flex-1 fluid-shell-pad py-6 sm:py-8 w-full min-w-0">
+              <Suspense
+                fallback={
+                  <div className="py-16 text-center text-sm text-stone-500">
+                    Cargando módulo operativo...
+                  </div>
+                }
+              >
+                {adminTab === 'kds' && (
+                  <AdminKdsView
+                    orders={orders}
+                    outOfStockCount={outOfStockCount}
+                    onToggleItemDone={handleToggleKdsItemDone}
+                    onAdvanceOrderStep={handleAdvanceOrderStep}
+                    onRejectOrder={handleRejectOrder}
+                  />
+                )}
 
-              {adminTab === 'catalogo' && (
-                <AdminCatalogView
-                  dishes={dishes}
-                  onToggleAvailability={handleToggleDishAvailability}
-                  onAddDish={handleAddDish}
-                />
-              )}
+                {adminTab === 'caja' && (
+                  <AdminCajaView
+                    resumen={resumenCaja}
+                    loading={cajaLoading}
+                    onRefresh={refreshAdminOperations}
+                    onConfirmTablePayment={handleConfirmTablePayment}
+                  />
+                )}
 
-              {adminTab === 'mesas' && (
-                <AdminTablesView
-                  tables={tables}
-                  orders={orders}
-                  activeTableNumber={activeTableNumber}
-                  onSelectActiveDinerTable={handleSelectActiveDinerTable}
-                  onReleaseTable={handleReleaseTable}
-                />
-              )}
+                {adminTab === 'catalogo' && (
+                  <AdminCatalogView
+                    dishes={dishes}
+                    onToggleAvailability={handleToggleDishAvailability}
+                    onUpdateStock={handleUpdateDishStock}
+                    onAddDish={handleAddDish}
+                  />
+                )}
 
-              {adminTab === 'seguridad' && (
-                <AdminSecurityView
-                  staff={staff}
-                  onToggleJwtStatus={handleToggleJwtStatus}
-                  onAddStaffMember={handleAddStaffMember}
-                />
-              )}
+                {adminTab === 'mesas' && (
+                  <AdminTablesView
+                    tables={tables}
+                    orders={orders}
+                    activeTableNumber={activeTableNumber}
+                    onSelectActiveDinerTable={handleSelectActiveDinerTable}
+                    onReleaseTable={handleReleaseTable}
+                  />
+                )}
 
-              {adminTab === 'acceso' && (
-                <AdminTerminalLoginView
-                  onAuthenticated={(profile) => {
-                    setOperatorBadge(profile);
-                    showToast(`Sesión iniciada en ${profile.stationId}`);
-                  }}
-                />
-              )}
+                {adminTab === 'acceso' && (
+                  <AdminTerminalLoginView
+                    currentSession={authSession}
+                    onAuthenticated={(session, profile) => {
+                      setAuthSession(session);
+                      setOperatorBadge(profile);
+                      showToast(`Sesión iniciada: ${profile.name} (${session.rol})`);
+                    }}
+                    onLogout={() => {
+                      saveAuthSession(null);
+                      setAuthSession(null);
+                      showToast('Sesión cerrada');
+                    }}
+                  />
+                )}
+              </Suspense>
             </main>
           </div>
         </div>
@@ -856,17 +1511,17 @@ function MainApp() {
         <div
           role="status"
           aria-live="polite"
-          className="fixed top-20 right-4 z-50 flex items-start gap-3 p-3.5 pr-5 rounded-2xl bg-stone-900/95 dark:bg-stone-900/95 text-stone-100 border border-amber-500/40 shadow-2xl backdrop-blur-md animate-in fade-in slide-in-from-top-3 duration-200 max-w-sm"
+          className="fixed top-[7rem] right-4 z-50 flex items-start gap-3 p-3.5 pr-5 rounded-[18px] bg-[#1D1D1F]/92 text-white border border-white/[0.14] apple-frosted max-w-sm"
         >
-          <div className="w-8 h-8 rounded-xl bg-amber-500/20 border border-amber-500/30 flex items-center justify-center shrink-0">
+          <div className="w-8 h-8 rounded-[10px] bg-[#9E3304]/25 border border-[#9E3304]/40 flex items-center justify-center shrink-0">
             <img src="./assets/logo.png" alt="MISHIKO" className="w-5 h-5 object-contain" />
           </div>
           <div className="space-y-0.5">
-            <div className="text-[11px] font-extrabold uppercase tracking-wider text-amber-400 flex items-center gap-1.5">
+            <div className="text-[11px] font-semibold tracking-wider text-amber-400 flex items-center gap-1.5">
               <span>MISHIKO Notificación</span>
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-ping" />
+              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" aria-hidden="true" />
             </div>
-            <div className="text-xs font-medium text-stone-200 leading-snug">
+            <div className="text-xs font-normal text-stone-200 leading-snug">
               {toastMessage}
             </div>
           </div>

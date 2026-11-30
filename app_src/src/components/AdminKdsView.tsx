@@ -27,11 +27,14 @@ export const AdminKdsView: React.FC<AdminKdsViewProps> = ({
   onRejectOrder,
 }) => {
   const [filter, setFilter] = useState<'todas' | 'pendientes' | 'prep' | 'listos'>('todas');
+  const [stationFilter, setStationFilter] = useState<string>('Todas');
   const [clockText, setClockText] = useState(() => {
     const now = new Date();
     return now.toTimeString().slice(0, 8);
   });
   const [printModalOrder, setPrintModalOrder] = useState<KitchenOrder | null>(null);
+
+  const STATIONS = ['Todas', 'Estación Caliente', 'Barra', 'Entradas', 'Vapor / Caliente', 'Repostería'];
 
   useEffect(() => {
     const timer = window.setInterval(() => {
@@ -52,11 +55,19 @@ export const AdminKdsView: React.FC<AdminKdsViewProps> = ({
 
   const filteredOrders = useMemo(() => {
     const active = orders.filter((o) => o.step < 5);
-    if (filter === 'pendientes') return active.filter((o) => o.step <= 2);
-    if (filter === 'prep') return active.filter((o) => o.step === 3);
-    if (filter === 'listos') return active.filter((o) => o.step === 4);
-    return active;
-  }, [orders, filter]);
+    const byStep =
+      filter === 'pendientes'
+        ? active.filter((o) => o.step <= 2)
+        : filter === 'prep'
+          ? active.filter((o) => o.step === 3)
+          : filter === 'listos'
+            ? active.filter((o) => o.step === 4)
+            : active;
+    if (stationFilter === 'Todas') return byStep;
+    return byStep.filter((o) =>
+      o.items.some((it) => it.station.toLowerCase() === stationFilter.toLowerCase()),
+    );
+  }, [orders, filter, stationFilter]);
 
   const todaySales = useMemo(() => {
     const base = 1786;
@@ -140,30 +151,55 @@ export const AdminKdsView: React.FC<AdminKdsViewProps> = ({
         </div>
       </div>
 
-      {/* Filter Tabs */}
-      <div className="flex items-center gap-2 overflow-x-auto no-scrollbar">
-        {[
-          { key: 'todas', label: `Todas (${counts.todas})` },
-          { key: 'pendientes', label: `Pendientes (${counts.pendientes})` },
-          { key: 'prep', label: `En Prep (${counts.prep})` },
-          { key: 'listos', label: `Listos en Pase (${counts.listos})` },
-        ].map((tab) => {
-          const active = filter === tab.key;
-          return (
-            <button
-              key={tab.key}
-              type="button"
-              onClick={() => setFilter(tab.key as typeof filter)}
-              className={`px-4 py-2 rounded-xl text-xs font-semibold transition-colors whitespace-nowrap shrink-0 min-h-[40px] tabular-nums ${
-                active
-                  ? 'bg-[#9E3304] text-white'
-                  : 'bg-white dark:bg-stone-900 border border-stone-200 dark:border-stone-800 text-stone-700 dark:text-stone-300 hover:bg-stone-50 dark:hover:bg-stone-800'
-              }`}
-            >
-              {tab.label}
-            </button>
-          );
-        })}
+      {/* Filter Tabs (Estado & Estación) */}
+      <div className="space-y-2.5">
+        <div className="flex items-center gap-2 overflow-x-auto no-scrollbar">
+          {[
+            { key: 'todas', label: `Todas (${counts.todas})` },
+            { key: 'pendientes', label: `Pendientes (${counts.pendientes})` },
+            { key: 'prep', label: `En Prep (${counts.prep})` },
+            { key: 'listos', label: `Listos en Pase (${counts.listos})` },
+          ].map((tab) => {
+            const active = filter === tab.key;
+            return (
+              <button
+                key={tab.key}
+                type="button"
+                onClick={() => setFilter(tab.key as typeof filter)}
+                className={`px-4 py-2 rounded-xl text-xs font-semibold transition-colors whitespace-nowrap shrink-0 min-h-[40px] tabular-nums ${
+                  active
+                    ? 'bg-[#9E3304] text-white'
+                    : 'bg-white dark:bg-stone-900 border border-stone-200 dark:border-stone-800 text-stone-700 dark:text-stone-300 hover:bg-stone-50 dark:hover:bg-stone-800'
+                }`}
+              >
+                {tab.label}
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+          <span className="text-[11px] font-semibold text-stone-500 dark:text-stone-400 mr-1 shrink-0">
+            Estación:
+          </span>
+          {STATIONS.map((st) => {
+            const active = stationFilter === st;
+            return (
+              <button
+                key={st}
+                type="button"
+                onClick={() => setStationFilter(st)}
+                className={`px-3 py-1.5 rounded-full text-xs font-semibold transition-colors whitespace-nowrap shrink-0 min-h-[34px] ${
+                  active
+                    ? 'bg-stone-900 dark:bg-amber-500 text-white dark:text-stone-950'
+                    : 'bg-white dark:bg-stone-900 border border-stone-200 dark:border-stone-800 text-stone-600 dark:text-stone-300'
+                }`}
+              >
+                {st}
+              </button>
+            );
+          })}
+        </div>
       </div>
 
       {/* KDS Ticket Cards Grid */}
@@ -178,7 +214,7 @@ export const AdminKdsView: React.FC<AdminKdsViewProps> = ({
           </p>
         </div>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5 items-start">
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-5 items-start">
           {filteredOrders.map((order) => {
             const stateLabel =
               order.step <= 2
@@ -190,8 +226,8 @@ export const AdminKdsView: React.FC<AdminKdsViewProps> = ({
               order.step <= 2
                 ? 'text-red-700 bg-red-50 dark:text-red-300 dark:bg-red-950/40'
                 : order.step === 3
-                  ? 'text-violet-700 bg-violet-50 dark:text-violet-300 dark:bg-violet-950/40'
-                  : 'text-amber-800 bg-amber-100 dark:text-amber-300 dark:bg-amber-950/50';
+                  ? 'text-[#9E3304] bg-[#9E3304]/10 dark:text-amber-300 dark:bg-amber-950/50'
+                  : 'text-emerald-800 bg-emerald-100 dark:text-emerald-300 dark:bg-emerald-950/50';
 
             return (
               <article
@@ -222,7 +258,13 @@ export const AdminKdsView: React.FC<AdminKdsViewProps> = ({
 
                 {/* Dish Checklist */}
                 <ul className="space-y-3">
-                  {order.items.map((item) => (
+                  {order.items
+                    .filter(
+                      (it) =>
+                        stationFilter === 'Todas' ||
+                        it.station.toLowerCase() === stationFilter.toLowerCase(),
+                    )
+                    .map((item) => (
                     <li key={item.id} className="space-y-1.5">
                       <button
                         type="button"
@@ -233,7 +275,7 @@ export const AdminKdsView: React.FC<AdminKdsViewProps> = ({
                           <span
                             className={`w-5 h-5 rounded-md border flex items-center justify-center shrink-0 mt-0.5 transition-colors ${
                               item.completed
-                                ? 'bg-violet-600 border-violet-600 text-white'
+                                ? 'bg-[#9E3304] border-[#9E3304] text-white'
                                 : 'border-stone-300 dark:border-stone-600 group-hover:border-[#9E3304]'
                             }`}
                           >
@@ -249,9 +291,15 @@ export const AdminKdsView: React.FC<AdminKdsViewProps> = ({
                             >
                               {item.quantity}x {item.name}
                             </span>
-                            {item.subNote && (
+                            {item.subNote && item.subNote !== item.observation && (
                               <span className="text-xs text-stone-500 dark:text-stone-400 block">
                                 {item.subNote}
+                              </span>
+                            )}
+                            {item.observation && (
+                              <span className="mt-1 inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-red-500/10 border border-red-500/30 text-[11px] font-bold text-red-700 dark:text-red-300">
+                                <AlertCircle className="w-3 h-3 shrink-0" aria-hidden="true" />
+                                <span>{item.observation}</span>
                               </span>
                             )}
                           </div>
@@ -260,13 +308,6 @@ export const AdminKdsView: React.FC<AdminKdsViewProps> = ({
                           {item.completed ? 'Completado' : item.station}
                         </span>
                       </button>
-
-                      {item.observation && (
-                        <div className="ml-7 rounded-lg bg-amber-50 dark:bg-amber-950/40 px-2.5 py-1.5 text-xs font-medium text-amber-900 dark:text-amber-200 flex items-center gap-1.5">
-                          <AlertCircle className="w-3.5 h-3.5 shrink-0" />
-                          <span>Observación: {item.observation}</span>
-                        </div>
-                      )}
                     </li>
                   ))}
                 </ul>

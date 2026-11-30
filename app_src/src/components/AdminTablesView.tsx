@@ -189,7 +189,7 @@ export const AdminTablesView: React.FC<AdminTablesViewProps> = ({
                   </span>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4 gap-4">
                   {zoneTables.map((table) => {
                     const isSelected = selectedTable?.id === table.id;
                     const badgeStyle =
@@ -198,7 +198,7 @@ export const AdminTablesView: React.FC<AdminTablesViewProps> = ({
                         : table.status === 'cuenta'
                           ? 'bg-amber-100 text-amber-900 dark:bg-amber-950/60 dark:text-amber-300'
                           : table.status === 'reservada'
-                            ? 'bg-violet-100 text-violet-900 dark:bg-violet-950/60 dark:text-violet-300'
+                            ? 'bg-[#9E3304]/10 text-[#9E3304] dark:bg-amber-950/60 dark:text-amber-300'
                             : 'bg-stone-100 text-stone-600 dark:bg-stone-800 dark:text-stone-300';
 
                     return (

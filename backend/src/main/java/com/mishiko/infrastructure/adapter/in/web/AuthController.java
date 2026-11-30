@@ -1,10 +1,11 @@
 package com.mishiko.infrastructure.adapter.in.web;
 
-import com.mishiko.application.usecase.AuthUseCase;
 import com.mishiko.domain.model.Usuario;
+import com.mishiko.domain.port.in.AuthUseCase;
 import com.mishiko.infrastructure.adapter.in.web.dto.AuthRequest;
 import com.mishiko.infrastructure.adapter.in.web.dto.AuthResponse;
 import com.mishiko.infrastructure.adapter.in.web.dto.RegisterRequest;
+import com.mishiko.infrastructure.adapter.in.web.mapper.WebDtoMapper;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
@@ -21,17 +22,27 @@ import java.util.Map;
 public class AuthController {
 
     private final AuthUseCase authUseCase;
+    private final WebDtoMapper mapper;
 
     @PostMapping("/register")
     public ResponseEntity<AuthResponse> register(@Valid @RequestBody RegisterRequest request) {
-        AuthResponse response = authUseCase.register(request);
-        return ResponseEntity.status(HttpStatus.CREATED).body(response);
+        var result = authUseCase.register(new AuthUseCase.RegisterCommand(
+                request.getNombre(),
+                request.getApellido(),
+                request.getEmail(),
+                request.getPassword(),
+                request.getTelefono()
+        ));
+        return ResponseEntity.status(HttpStatus.CREATED).body(mapper.toAuthResponse(result));
     }
 
     @PostMapping("/login")
     public ResponseEntity<AuthResponse> login(@Valid @RequestBody AuthRequest request) {
-        AuthResponse response = authUseCase.login(request);
-        return ResponseEntity.ok(response);
+        var result = authUseCase.login(new AuthUseCase.LoginCommand(
+                request.getEmail(),
+                request.getPassword()
+        ));
+        return ResponseEntity.ok(mapper.toAuthResponse(result));
     }
 
     @GetMapping("/me")
@@ -42,12 +53,12 @@ public class AuthController {
         }
         Usuario usuario = authUseCase.getUsuarioByEmail(auth.getName());
         return ResponseEntity.ok(Map.of(
-            "id", usuario.getId(),
-            "nombre", usuario.getNombre(),
-            "apellido", usuario.getApellido() != null ? usuario.getApellido() : "",
-            "email", usuario.getEmail(),
-            "rol", usuario.getRol().getNombre().name(),
-            "activo", usuario.getActivo()
+                "id", usuario.getId(),
+                "nombre", usuario.getNombre(),
+                "apellido", usuario.getApellido() != null ? usuario.getApellido() : "",
+                "email", usuario.getEmail(),
+                "rol", usuario.getRol().getNombre().name(),
+                "activo", usuario.getActivo()
         ));
     }
 }

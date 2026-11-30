@@ -56,26 +56,29 @@ public class SecurityConfig {
             .sessionManagement(session ->
                 session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
             .authorizeHttpRequests(auth -> auth
-                // Rutas públicas
-                .requestMatchers("/auth/**", "/api/auth/**", "/h2-console/**", "/api/h2-console/**", "/mascota/**", "/api/mascota/**", "/michi/**", "/api/michi/**").permitAll()
+                // Rutas públicas para comensales QR y tiempo real SSE
+                .requestMatchers("/auth/**", "/api/auth/**", "/mascota/**", "/api/mascota/**", "/michi/**", "/api/michi/**").permitAll()
                 .requestMatchers(HttpMethod.GET, "/", "/index.html", "/*.html", "/*/*.html", "/css/**", "/js/**", "/assets/**", "/uploads/**", "/src/**",
                         "/api/*.html", "/api/*/*.html", "/api/css/**", "/api/js/**", "/api/assets/**", "/api/uploads/**", "/api/src/**").permitAll()
                 .requestMatchers(HttpMethod.GET, "/menu/**", "/api/menu/**", "/mesas", "/api/mesas", "/mesas/**", "/api/mesas/**").permitAll()
                 .requestMatchers(HttpMethod.GET, "/productos/**", "/api/productos/**").permitAll()
                 .requestMatchers(HttpMethod.GET, "/categorias/**", "/api/categorias/**").permitAll()
+                .requestMatchers(HttpMethod.GET, "/eventos/stream", "/api/eventos/stream").permitAll()
                 .requestMatchers(HttpMethod.POST, "/pedidos", "/api/pedidos").permitAll()
                 .requestMatchers(HttpMethod.GET, "/pedidos/numero/**", "/api/pedidos/numero/**").permitAll()
                 .requestMatchers(HttpMethod.GET, "/pedidos/{id}", "/api/pedidos/{id}").permitAll()
-                .requestMatchers(HttpMethod.GET, "/cocina/**", "/api/cocina/**").permitAll()
-                .requestMatchers(HttpMethod.PUT, "/pedidos/*/estado", "/api/pedidos/*/estado").permitAll()
+                .requestMatchers(HttpMethod.GET, "/caja/cuenta/mesa/**", "/api/caja/cuenta/mesa/**").permitAll()
+                .requestMatchers(HttpMethod.POST, "/caja/mesa/*/solicitar-pago", "/api/caja/mesa/*/solicitar-pago").permitAll()
+                .requestMatchers(HttpMethod.POST, "/mesas/*/llamar-mozo", "/api/mesas/*/llamar-mozo").permitAll()
                 .requestMatchers(HttpMethod.GET, "/comprobantes/**", "/api/comprobantes/**").permitAll()
                 // Swagger UI
                 .requestMatchers("/swagger-ui/**", "/v3/api-docs/**", "/swagger-ui.html").permitAll()
-                // Rutas de administración
+                // Rutas operativas protegidas por rol
+                .requestMatchers("/h2-console/**", "/api/h2-console/**").hasRole("ADMIN")
+                .requestMatchers("/admin/caja/**", "/api/admin/caja/**").hasAnyRole("PERSONAL", "COCINA", "ADMIN")
+                .requestMatchers(HttpMethod.POST, "/caja/mesa/*/pagar", "/api/caja/mesa/*/pagar").hasAnyRole("PERSONAL", "ADMIN")
                 .requestMatchers("/admin/**", "/api/admin/**").hasAnyRole("ADMIN")
-                // Rutas de cocina
-                .requestMatchers("/cocina/**", "/api/cocina/**").hasAnyRole("COCINA", "ADMIN")
-                // Actualización de estado de pedido
+                .requestMatchers("/cocina/**", "/api/cocina/**").hasAnyRole("COCINA", "PERSONAL", "ADMIN")
                 .requestMatchers(HttpMethod.PUT, "/pedidos/*/estado", "/api/pedidos/*/estado").hasAnyRole("PERSONAL", "COCINA", "ADMIN")
                 // Todo lo demás requiere autenticación
                 .anyRequest().authenticated()

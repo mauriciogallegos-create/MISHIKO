@@ -51,7 +51,7 @@ export const QRCodeImage: React.FC<QRCodeImageProps> = ({
   }
 
   return (
-    <div className={`relative inline-flex flex-col items-center p-2 bg-white rounded-xl border border-stone-200 shadow-sm ${className}`}>
+    <div className={`relative inline-flex flex-col items-center p-2.5 bg-white rounded-[12px] border border-black/[0.08] ${className}`}>
       {/* Corner scanner accents (Real Restaurant POS Scanner Framing) */}
       <div className="relative" style={{ width: size, height: size }}>
         <img

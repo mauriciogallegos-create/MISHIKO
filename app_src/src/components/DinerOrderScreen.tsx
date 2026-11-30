@@ -1,9 +1,11 @@
 import React, { useState } from 'react';
 import {
+  Banknote,
   Bell,
   Check,
   ChefHat,
   Clock,
+  CreditCard,
   Download,
   Eye,
   FileText,
@@ -11,21 +13,32 @@ import {
   Info,
   Printer,
   RotateCcw,
+  Smartphone,
   Sparkles,
+  Users,
   Utensils,
   X,
 } from 'lucide-react';
-import { Dish, KitchenOrder, MichiAlert, OrderStep, PastVisit } from '../types/mishiko';
+import { CuentaMesaBackend, Dish, KitchenOrder, MichiAlert, OrderStep, PastVisit } from '../types/mishiko';
 import { DishImage } from './DishImage';
 import { QRCodeImage } from './QRCodeImage';
 
 interface DinerOrderScreenProps {
   activeOrder: KitchenOrder;
+  cuentaMesa?: CuentaMesaBackend | null;
+  tableNumber: string;
   pastVisits: PastVisit[];
   alerts: MichiAlert[];
   dishes: Dish[];
   onRepeatVisit: (visit: PastVisit) => void;
   onCallWaiter: () => void;
+  onRequestPayment?: (payload: {
+    metodoPago: string;
+    propina: number;
+    tipoComprobante: string;
+    documentoCliente?: string;
+    razonSocialCliente?: string;
+  }) => Promise<void>;
   onMarkAlertsRead: () => void;
   onGoToMenu: () => void;
 }
@@ -65,10 +78,13 @@ const STEPS: { step: OrderStep; title: string; subtitle: string; icon: React.Rea
 
 export const DinerOrderScreen: React.FC<DinerOrderScreenProps> = ({
   activeOrder,
+  cuentaMesa,
+  tableNumber,
   pastVisits,
   alerts,
   onRepeatVisit,
   onCallWaiter,
+  onRequestPayment,
   onMarkAlertsRead,
   onGoToMenu,
 }) => {
@@ -76,6 +92,13 @@ export const DinerOrderScreen: React.FC<DinerOrderScreenProps> = ({
   const [receiptPreviewOpen, setReceiptPreviewOpen] = useState(false);
   const [waiterCalled, setWaiterCalled] = useState(false);
   const [notificationToast, setNotificationToast] = useState<string | null>(null);
+  const [splitPeople, setSplitPeople] = useState(1);
+  const [tipPct, setTipPct] = useState<0 | 10 | 15>(10);
+  const [payMethod, setPayMethod] = useState<'YAPE' | 'PLIN' | 'TARJETA' | 'EFECTIVO'>('YAPE');
+  const [docType, setDocType] = useState<'BOLETA' | 'FACTURA'>('BOLETA');
+  const [docNumber, setDocNumber] = useState('');
+  const [razonSocial, setRazonSocial] = useState('');
+  const [requestingPay, setRequestingPay] = useState(false);
 
   const playNotificationSound = () => {
     try {
@@ -102,7 +125,7 @@ export const DinerOrderScreen: React.FC<DinerOrderScreenProps> = ({
 
   if (!activeOrder || !activeOrder.items) {
     return (
-      <div className="max-w-7xl mx-auto px-4 py-16 text-center space-y-4">
+      <div className="w-full flex-1 fluid-shell-pad py-16 text-center flex flex-col items-center justify-center space-y-4">
         <h2 className="text-xl font-bold text-stone-900 dark:text-stone-100">No tienes una comanda activa</h2>
         <p className="text-xs text-stone-500">Agrega platillos desde el Menú para crear tu comanda.</p>
         <button
@@ -116,12 +139,16 @@ export const DinerOrderScreen: React.FC<DinerOrderScreenProps> = ({
     );
   }
 
-  const totalAmount = activeOrder.items.reduce(
+  const roundSubtotal = activeOrder.items.reduce(
     (sum, item) => sum + item.unitPrice * item.quantity,
     0,
   );
-  const subtotalAfecto = totalAmount / 1.18;
-  const igvAmount = totalAmount - subtotalAfecto;
+  const roundIgv = Number((roundSubtotal * 0.18).toFixed(2));
+  const roundTotal = Number((roundSubtotal + roundIgv).toFixed(2));
+  const hasCuenta = Boolean(cuentaMesa && cuentaMesa.pedidos.length > 0);
+  const subtotalAfecto = hasCuenta ? cuentaMesa!.subtotalConsumo : roundSubtotal;
+  const igvAmount = hasCuenta ? cuentaMesa!.igvConsumo : roundIgv;
+  const totalAmount = hasCuenta ? cuentaMesa!.totalConsumo : roundTotal;
   const unreadAlerts = alerts.filter((a) => a.unread).length;
 
   const handleCallWaiter = () => {
@@ -180,20 +207,20 @@ export const DinerOrderScreen: React.FC<DinerOrderScreenProps> = ({
   };
 
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-5 pb-28 lg:pb-10 space-y-6">
+    <div className="w-full flex-1 fluid-shell-pad py-7 pb-28 md:pb-12 space-y-6">
       {/* Segmented Tabs: Mis Pedidos | Michi Alertas */}
       <div className="flex flex-wrap items-center justify-between gap-4">
-        <div className="inline-flex items-center gap-1 p-1 rounded-2xl bg-stone-200/70 dark:bg-stone-800/80">
+        <div className="inline-flex items-center gap-1 p-1 rounded-full bg-[#F5F5F7] dark:bg-[#1D1B19] border border-black/[0.08] dark:border-white/[0.1]">
           <button
             type="button"
             onClick={() => setSubTab('pedidos')}
-            className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold transition-colors min-h-[40px] whitespace-nowrap ${
+            className={`inline-flex items-center gap-2 px-5 py-2 rounded-full text-xs font-semibold transition-colors min-h-[40px] whitespace-nowrap ${
               subTab === 'pedidos'
-                ? 'bg-white dark:bg-stone-900 text-[#9E3304] dark:text-amber-400 shadow-sm'
-                : 'text-stone-600 dark:text-stone-300 hover:text-stone-900 dark:hover:text-white'
+                ? 'bg-[#9E3304] text-white'
+                : 'text-[#1D1D1F] dark:text-stone-300'
             }`}
           >
-            <FileText className="w-4 h-4" />
+            <FileText className="w-4 h-4" aria-hidden="true" />
             <span>Mis Pedidos</span>
           </button>
           <button
@@ -203,39 +230,40 @@ export const DinerOrderScreen: React.FC<DinerOrderScreenProps> = ({
               onMarkAlertsRead();
               playNotificationSound();
             }}
-            className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold transition-colors min-h-[40px] whitespace-nowrap ${
+            className={`inline-flex items-center gap-2 px-5 py-2 rounded-full text-xs font-semibold transition-colors min-h-[40px] whitespace-nowrap ${
               subTab === 'alertas'
-                ? 'bg-white dark:bg-stone-900 text-[#9E3304] dark:text-amber-400 shadow-sm'
-                : 'text-stone-600 dark:text-stone-300 hover:text-stone-900 dark:hover:text-white'
+                ? 'bg-[#9E3304] text-white'
+                : 'text-[#1D1D1F] dark:text-stone-300'
             }`}
           >
-            <Bell className="w-4 h-4 text-amber-500" />
+            <Bell className="w-4 h-4" aria-hidden="true" />
             <span>MISHIKO Alertas ({unreadAlerts || alerts.length})</span>
           </button>
         </div>
 
-        <div className="text-xs font-medium text-stone-500 dark:text-stone-400">
+        <div className="text-xs text-[#6E6E73] dark:text-[#A1A1A6]">
           Sesión activa · {activeOrder.tableLabel} · Mozo: {activeOrder.waiterName}
         </div>
       </div>
 
       {/* Floating Live Notification Toast */}
       {notificationToast && (
-        <div className="fixed top-20 right-4 z-50 p-4 rounded-2xl bg-stone-900 text-white shadow-2xl border-2 border-amber-400/80 flex items-center gap-3 animate-bounce max-w-sm">
-          <div className="w-10 h-10 rounded-xl bg-amber-500/20 text-amber-400 flex items-center justify-center text-xl shrink-0">
+        <div className="fixed top-[7rem] right-4 z-50 p-4 rounded-[18px] bg-[#1D1D1F]/95 text-white border border-white/[0.14] apple-frosted flex items-center gap-3 max-w-sm">
+          <div className="w-10 h-10 rounded-full bg-[#9E3304]/25 text-amber-400 flex items-center justify-center text-xl shrink-0">
             🐱
           </div>
           <div className="min-w-0">
-            <div className="text-xs font-bold text-amber-400 flex items-center gap-1.5">
+            <div className="text-xs font-semibold text-amber-400 flex items-center gap-1.5">
               <span>MISHIKO Notificación</span>
-              <span className="w-2 h-2 rounded-full bg-emerald-400 animate-ping" />
+              <span className="w-2 h-2 rounded-full bg-emerald-400" aria-hidden="true" />
             </div>
-            <div className="text-xs font-medium text-stone-100 mt-0.5">{notificationToast}</div>
+            <div className="text-xs font-normal text-stone-100 mt-0.5">{notificationToast}</div>
           </div>
           <button
             type="button"
             onClick={() => setNotificationToast(null)}
-            className="text-stone-400 hover:text-white ml-2 text-xs"
+            aria-label="Cerrar notificación"
+            className="text-stone-400 hover:text-white ml-2 text-xs min-w-[28px] min-h-[28px]"
           >
             ✕
           </button>
@@ -243,7 +271,7 @@ export const DinerOrderScreen: React.FC<DinerOrderScreenProps> = ({
       )}
 
       {subTab === 'alertas' ? (
-        <div className="max-w-3xl space-y-4">
+        <div className="w-full max-w-5xl space-y-4">
           <div className="rounded-2xl bg-white dark:bg-stone-900 border border-stone-200 dark:border-stone-800 p-6 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-4 border-b border-stone-100 dark:border-stone-800 pb-4">
               <div className="flex items-center gap-3">
@@ -345,7 +373,7 @@ export const DinerOrderScreen: React.FC<DinerOrderScreenProps> = ({
                 <h2 className="text-lg font-bold text-stone-900 dark:text-stone-50">
                   Estado del Pedido
                 </h2>
-                <span className="text-xs font-semibold text-violet-700 dark:text-violet-300 tabular-nums">
+                <span className="text-xs font-semibold text-[#9E3304] dark:text-amber-400 tabular-nums">
                   Paso {activeOrder.step} de 5
                 </span>
               </div>
@@ -523,8 +551,8 @@ export const DinerOrderScreen: React.FC<DinerOrderScreenProps> = ({
           </div>
 
           {/* Right Column: Comprobante de Consumo Interno + Call Waiter */}
-          <div className="lg:col-span-5 space-y-5 lg:sticky lg:top-20">
-            <div className="rounded-2xl bg-white dark:bg-stone-900 border border-stone-200 dark:border-stone-800 p-5 sm:p-6 space-y-5">
+          <div className="lg:col-span-5 space-y-5 lg:sticky lg:top-[7.5rem]">
+            <div className="rounded-[18px] bg-[#F5F5F7] dark:bg-[#1D1B19] border border-black/[0.08] dark:border-white/[0.1] p-6 space-y-5">
               <div className="text-center space-y-1 pb-4 border-b border-dashed border-stone-300 dark:border-stone-700">
                 <div className="text-lg font-extrabold tracking-tight text-stone-900 dark:text-stone-50">
                   MISHIKO
@@ -574,13 +602,182 @@ export const DinerOrderScreen: React.FC<DinerOrderScreenProps> = ({
               </div>
 
               <div className="rounded-xl bg-amber-50 dark:bg-amber-950/40 px-4 py-3 flex items-center justify-between">
-                <span className="text-xs font-bold tracking-wide text-[#9E3304] dark:text-amber-300">
-                  TOTAL CONSUMO
-                </span>
+                <div>
+                  <span className="text-xs font-bold tracking-wide text-[#9E3304] dark:text-amber-300 block">
+                    {cuentaMesa && cuentaMesa.pedidos.length > 0
+                      ? `CUENTA ABIERTA MESA #${tableNumber} (${cuentaMesa.pedidos.length} ronda${cuentaMesa.pedidos.length > 1 ? 's' : ''})`
+                      : 'TOTAL CONSUMO'}
+                  </span>
+                  {cuentaMesa && cuentaMesa.pedidos.length > 1 && (
+                    <span className="text-[11px] text-stone-600 dark:text-stone-400">
+                      Esta ronda: S/ {totalAmount.toFixed(2)}
+                    </span>
+                  )}
+                </div>
                 <span className="text-xl font-extrabold tabular-nums text-[#9E3304] dark:text-amber-300">
-                  S/ {totalAmount.toFixed(2)}
+                  S/ {(cuentaMesa && cuentaMesa.totalConsumo > 0 ? cuentaMesa.totalConsumo : totalAmount).toFixed(2)}
                 </span>
               </div>
+
+              {/* Dividir Cuenta, Propina y Solicitud de Cobro en Mesa */}
+              {(() => {
+                const baseBill =
+                  cuentaMesa && cuentaMesa.totalConsumo > 0 ? cuentaMesa.totalConsumo : totalAmount;
+                const tipValue = Number(((baseBill * tipPct) / 100).toFixed(2));
+                const grandTotal = baseBill + tipValue;
+                const perPerson = grandTotal / Math.max(1, splitPeople);
+
+                return (
+                  <div className="rounded-xl bg-white dark:bg-[#272729] border border-black/[0.08] dark:border-white/[0.1] p-4 space-y-3.5 text-xs">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-bold text-stone-900 dark:text-white flex items-center gap-1.5">
+                        <Users className="w-3.5 h-3.5 text-[#9E3304] dark:text-amber-400" aria-hidden="true" />
+                        <span>Dividir cuenta</span>
+                      </span>
+                      <div className="inline-flex items-center gap-1.5 bg-[#F5F5F7] dark:bg-[#1D1B19] rounded-full p-0.5">
+                        {[1, 2, 3, 4, 6].map((n) => (
+                          <button
+                            key={n}
+                            type="button"
+                            onClick={() => setSplitPeople(n)}
+                            className={`w-7 h-7 rounded-full font-bold tabular-nums transition-colors ${
+                              splitPeople === n
+                                ? 'bg-[#9E3304] text-white'
+                                : 'text-stone-700 dark:text-stone-300'
+                            }`}
+                          >
+                            {n}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-semibold text-stone-700 dark:text-stone-300">Propina</span>
+                      <div className="inline-flex items-center gap-1.5">
+                        {([0, 10, 15] as const).map((pct) => (
+                          <button
+                            key={pct}
+                            type="button"
+                            onClick={() => setTipPct(pct)}
+                            className={`px-2.5 py-1 rounded-full font-semibold border transition-colors ${
+                              tipPct === pct
+                                ? 'bg-[#9E3304] border-[#9E3304] text-white'
+                                : 'border-black/[0.1] dark:border-white/[0.12] text-stone-700 dark:text-stone-300'
+                            }`}
+                          >
+                            {pct}%
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div className="flex items-center justify-between pt-2 border-t border-black/[0.06] dark:border-white/[0.08]">
+                      <span className="text-stone-600 dark:text-stone-300">
+                        {splitPeople > 1
+                          ? `Cuota (${splitPeople} personas, propina S/ ${tipValue.toFixed(2)}):`
+                          : `Total con propina (S/ ${tipValue.toFixed(2)}):`}
+                      </span>
+                      <span className="text-base font-extrabold tabular-nums text-[#9E3304] dark:text-amber-400">
+                        S/ {perPerson.toFixed(2)}{splitPeople > 1 ? ' c/u' : ''}
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-4 gap-1.5">
+                      {[
+                        { id: 'YAPE' as const, label: 'Yape', Icon: Smartphone },
+                        { id: 'PLIN' as const, label: 'Plin', Icon: Smartphone },
+                        { id: 'TARJETA' as const, label: 'POS', Icon: CreditCard },
+                        { id: 'EFECTIVO' as const, label: 'Efect.', Icon: Banknote },
+                      ].map(({ id, label, Icon }) => (
+                        <button
+                          key={id}
+                          type="button"
+                          onClick={() => setPayMethod(id)}
+                          className={`py-2 px-1 rounded-lg border text-[11px] font-semibold flex items-center justify-center gap-1 ${
+                            payMethod === id
+                              ? 'bg-[#9E3304] border-[#9E3304] text-white'
+                              : 'border-black/[0.08] dark:border-white/[0.1] text-stone-700 dark:text-stone-300'
+                          }`}
+                        >
+                          <Icon className="w-3 h-3" aria-hidden="true" />
+                          <span>{label}</span>
+                        </button>
+                      ))}
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setDocType('BOLETA')}
+                        className={`py-1.5 rounded-lg border text-[11px] font-semibold ${
+                          docType === 'BOLETA'
+                            ? 'border-[#9E3304] text-[#9E3304] dark:text-amber-300 bg-[#9E3304]/10'
+                            : 'border-black/[0.08] dark:border-white/[0.1] text-stone-600 dark:text-stone-400'
+                        }`}
+                      >
+                        Boleta (DNI)
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setDocType('FACTURA')}
+                        className={`py-1.5 rounded-lg border text-[11px] font-semibold ${
+                          docType === 'FACTURA'
+                            ? 'border-[#9E3304] text-[#9E3304] dark:text-amber-300 bg-[#9E3304]/10'
+                            : 'border-black/[0.08] dark:border-white/[0.1] text-stone-600 dark:text-stone-400'
+                        }`}
+                      >
+                        Factura (RUC)
+                      </button>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      <input
+                        type="text"
+                        value={docNumber}
+                        onChange={(e) => setDocNumber(e.target.value)}
+                        placeholder={docType === 'FACTURA' ? 'RUC (11 dígitos)' : 'DNI (opcional)'}
+                        className="px-3 py-2 rounded-lg border border-black/[0.08] dark:border-white/[0.1] bg-[#F5F5F7] dark:bg-[#1D1B19] text-xs text-stone-900 dark:text-white"
+                      />
+                      <input
+                        type="text"
+                        value={razonSocial}
+                        onChange={(e) => setRazonSocial(e.target.value)}
+                        placeholder={docType === 'FACTURA' ? 'Razón Social' : 'Nombre (opcional)'}
+                        className="px-3 py-2 rounded-lg border border-black/[0.08] dark:border-white/[0.1] bg-[#F5F5F7] dark:bg-[#1D1B19] text-xs text-stone-900 dark:text-white"
+                      />
+                    </div>
+
+                    {onRequestPayment && (
+                      <button
+                        type="button"
+                        disabled={requestingPay || Boolean(cuentaMesa?.pagoSolicitado)}
+                        onClick={async () => {
+                          setRequestingPay(true);
+                          try {
+                            await onRequestPayment({
+                              metodoPago: payMethod,
+                              propina: tipValue,
+                              tipoComprobante: docType,
+                              documentoCliente: docNumber.trim() || undefined,
+                              razonSocialCliente: razonSocial.trim() || undefined,
+                            });
+                          } finally {
+                            setRequestingPay(false);
+                          }
+                        }}
+                        className="w-full py-2.5 rounded-full bg-[#9E3304] hover:bg-[#822802] disabled:opacity-60 text-white font-semibold min-h-[42px]"
+                      >
+                        {cuentaMesa?.pagoSolicitado
+                          ? `Cuenta solicitada (${cuentaMesa.metodoPagoSolicitado || payMethod}) · Caja en camino`
+                          : requestingPay
+                            ? 'Enviando a Caja...'
+                            : `Solicitar Cuenta en Mesa (S/ ${grandTotal.toFixed(2)})`}
+                      </button>
+                    )}
+                  </div>
+                );
+              })()}
 
               {/* Verification QR Block with Real High-Res QR */}
               <div className="rounded-xl bg-stone-50 dark:bg-stone-800/70 p-4 flex items-center justify-between gap-4">
@@ -591,13 +788,13 @@ export const DinerOrderScreen: React.FC<DinerOrderScreenProps> = ({
                   <p className="text-[11px] text-stone-500 dark:text-stone-400">
                     Escanea para auditar la comanda en cocina, caja o mesa.
                   </p>
-                  <div className="text-xs font-mono font-semibold text-violet-700 dark:text-violet-300">
+                  <div className="text-xs font-mono font-semibold text-[#9E3304] dark:text-amber-400">
                     ID: {activeOrder.verificationId}
                   </div>
                 </div>
                 {/* Real High-Resolution Scannable QR Component */}
                 <QRCodeImage
-                  value={`http://192.168.100.130:8080/#pago?mesa=${activeOrder.tableNumber}&orden=${encodeURIComponent(activeOrder.id)}&total=${totalAmount.toFixed(2)}&restaurante=${encodeURIComponent('MISHIKO Bistro')}`}
+                  value={`${typeof window !== 'undefined' ? window.location.origin : ''}/#pago?mesa=${activeOrder.tableNumber}&orden=${encodeURIComponent(activeOrder.id)}&total=${(cuentaMesa && cuentaMesa.totalConsumo > 0 ? cuentaMesa.totalConsumo : totalAmount).toFixed(2)}&restaurante=${encodeURIComponent('MISHIKO Bistro')}`}
                   size={84}
                   caption={`MESA #${activeOrder.tableNumber}`}
                   alt={`QR Comanda ${activeOrder.id}`}
@@ -605,30 +802,42 @@ export const DinerOrderScreen: React.FC<DinerOrderScreenProps> = ({
               </div>
 
               <div className="space-y-2.5">
-                <div className="grid grid-cols-2 gap-2">
+                <div className="grid grid-cols-2 gap-2.5">
                   <button
                     type="button"
                     onClick={() => window.print()}
-                    className="inline-flex items-center justify-center gap-1.5 px-3 py-3 rounded-xl bg-stone-900 dark:bg-stone-800 hover:bg-stone-800 dark:hover:bg-stone-700 text-white text-xs font-semibold transition-colors min-h-[46px]"
+                    className="inline-flex items-center justify-center gap-1.5 px-4 py-3 rounded-full bg-[#1D1D1F] dark:bg-[#272729] hover:bg-black text-white text-xs font-normal transition-colors min-h-[44px]"
                   >
-                    <Printer className="w-4 h-4" />
+                    <Printer className="w-4 h-4" aria-hidden="true" />
                     <span>Imprimir Ticket</span>
                   </button>
-                  <button
-                    type="button"
-                    onClick={handleDownloadTicket}
-                    className="inline-flex items-center justify-center gap-1.5 px-3 py-3 rounded-xl bg-[#9E3304] hover:bg-[#822802] text-white text-xs font-semibold transition-colors min-h-[46px]"
-                  >
-                    <Download className="w-4 h-4" />
-                    <span>Descargar .txt</span>
-                  </button>
+                  {activeOrder.backendId ? (
+                    <a
+                      href={`/api/comprobantes/${activeOrder.backendId}/pdf`}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center justify-center gap-1.5 px-4 py-3 rounded-full bg-[#9E3304] hover:bg-[#822802] text-white text-xs font-normal transition-colors min-h-[44px]"
+                    >
+                      <Download className="w-4 h-4" aria-hidden="true" />
+                      <span>Comprobante PDF</span>
+                    </a>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={handleDownloadTicket}
+                      className="inline-flex items-center justify-center gap-1.5 px-4 py-3 rounded-full bg-[#9E3304] hover:bg-[#822802] text-white text-xs font-normal transition-colors min-h-[44px]"
+                    >
+                      <Download className="w-4 h-4" aria-hidden="true" />
+                      <span>Descargar .txt</span>
+                    </button>
+                  )}
                 </div>
                 <div className="flex items-center justify-between text-xs text-stone-500 dark:text-stone-400 px-1">
                   <span>Comanda {activeOrder.id}</span>
                   <button
                     type="button"
                     onClick={() => setReceiptPreviewOpen(true)}
-                    className="inline-flex items-center gap-1 text-violet-700 dark:text-violet-300 font-semibold hover:underline"
+                    className="inline-flex items-center gap-1 text-[#9E3304] dark:text-amber-400 font-semibold hover:underline"
                   >
                     <Eye className="w-3.5 h-3.5" />
                     <span>Ver vista previa rápida</span>
@@ -639,7 +848,7 @@ export const DinerOrderScreen: React.FC<DinerOrderScreenProps> = ({
               <div className="rounded-xl bg-stone-50 dark:bg-stone-800/60 p-3 flex items-start gap-2.5 text-[11px] text-stone-500 dark:text-stone-400">
                 <Info className="w-4 h-4 shrink-0 mt-0.5 text-stone-400" />
                 <p>
-                  <strong>Nota obligatoria:</strong> Este documento es un comprobante de consumo interno y no reemplaza a una factura o boleta electrónica oficial SUNAT. Solicítela al pagar en caja.
+                  <strong>Nota:</strong> Puedes pedir más rondas desde el Menú; todas se acumulan en tu cuenta abierta de Mesa #{tableNumber} hasta cerrar pago en Caja.
                 </p>
               </div>
             </div>

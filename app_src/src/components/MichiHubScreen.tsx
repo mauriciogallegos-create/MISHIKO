@@ -31,6 +31,7 @@ import {
   MichiGender,
   MichiGesture,
   MichiOutfit,
+  MichiVoiceType,
 } from '../types/mishiko';
 import { DishImage } from './DishImage';
 
@@ -95,16 +96,26 @@ export const MichiHubScreen: React.FC<MichiHubScreenProps> = ({
   const [isListening, setIsListening] = useState(false);
   const [secondsListening, setSecondsListening] = useState(0);
   const [transcript, setTranscript] = useState('');
-  const [showKeyboardInput, setShowKeyboardInput] = useState(false);
+  const [chatInput, setChatInput] = useState('');
+  const [showKeyboardInput, setShowKeyboardInput] = useState(true);
+  const [micStatusMessage, setMicStatusMessage] = useState<string | null>(null);
+  const [ttsWarning, setTtsWarning] = useState<string | null>(null);
   type MichiPoseType = 'saludo' | 'anotado' | 'listo' | 'satisfecho' | 'curioso' | 'sorprendido' | 'risa';
   const [michiPose, setMichiPose] = useState<MichiPoseType>('saludo');
   const [isJumping, setIsJumping] = useState(false);
   const [activeRec, setActiveRec] = useState<any>(null);
   const activeRecRef = useRef<any>(null);
+  const speechTimerRef = useRef<number | null>(null);
+  const speakFallbackTimerRef = useRef<number | null>(null);
+  const audioCtxRef = useRef<AudioContext | null>(null);
   const [isSpeaking, setIsSpeaking] = useState(false);
   const isSpeakingRef = useRef(false);
 
   const stopSpeaking = () => {
+    if (speakFallbackTimerRef.current) {
+      window.clearTimeout(speakFallbackTimerRef.current);
+      speakFallbackTimerRef.current = null;
+    }
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
       try {
         window.speechSynthesis.cancel();
@@ -152,14 +163,23 @@ export const MichiHubScreen: React.FC<MichiHubScreenProps> = ({
   );
   const [isPlayingGesture, setIsPlayingGesture] = useState(false);
 
-  // Cargar voces en español del navegador y priorizar automáticamente voces Humanas Naturales (Azure / Edge / Google)
+  // Cargar voces en español del navegador y detectar disponibilidad real de TTS
   useEffect(() => {
-    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+    if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
+      setTtsWarning('Tu navegador no soporta síntesis de voz Web Speech. Michi responderá con efectos de sonido y texto.');
+      return;
+    }
     const updateVoices = () => {
       const allVoices = window.speechSynthesis.getVoices();
       const spanish = allVoices.filter((v) => v.lang.toLowerCase().startsWith('es'));
       const available = spanish.length > 0 ? spanish : allVoices;
       setSystemVoices(available);
+
+      if (allVoices.length === 0) {
+        setTtsWarning('Tu sistema no tiene voces TTS instaladas (ej. espeak-ng / speech-dispatcher en Linux). Michi usará efectos de sonido + chat escrito.');
+      } else {
+        setTtsWarning(null);
+      }
 
       // Priorizar automáticamente la voz humana más realista y acorde al género
       const isHembra = catGender === 'hembra';
@@ -192,6 +212,15 @@ export const MichiHubScreen: React.FC<MichiHubScreenProps> = ({
     };
     updateVoices();
     window.speechSynthesis.onvoiceschanged = updateVoices;
+
+    return () => {
+      if (speechTimerRef.current) window.clearTimeout(speechTimerRef.current);
+      if (speakFallbackTimerRef.current) window.clearTimeout(speakFallbackTimerRef.current);
+      if (activeRecRef.current) {
+        try { activeRecRef.current.stop(); } catch (_) {}
+      }
+      stopSpeaking();
+    };
   }, [catGender]);
 
   useEffect(() => {
@@ -254,12 +283,12 @@ export const MichiHubScreen: React.FC<MichiHubScreenProps> = ({
 
   const currentCatImage = getCatSprite(catGender, config.furColor, config.outfit, michiPose);
 
-  // Real client-side Spanish NLP parser matching dishes & modifiers from live menu
-  const parsedMatches: ParsedMatch[] = useMemo(() => {
-    if (!transcript) return [];
-    const text = transcript.toLowerCase();
+  // Pure synchronous Spanish NLP parser matching dishes & modifiers from live menu
+  const parseDishesFromText = (rawText: string, dishList: Dish[]): ParsedMatch[] => {
+    if (!rawText) return [];
+    const text = rawText.toLowerCase();
     const matches: ParsedMatch[] = [];
-    const availableDishes = dishes.filter((d) => d.available);
+    const availableDishes = dishList.filter((d) => d.available);
 
     const extractQtyBefore = (keywords: string[]): number => {
       for (const kw of keywords) {
@@ -315,7 +344,12 @@ export const MichiHubScreen: React.FC<MichiHubScreenProps> = ({
     }
 
     return matches;
-  }, [transcript, dishes]);
+  };
+
+  const parsedMatches: ParsedMatch[] = useMemo(
+    () => parseDishesFromText(transcript, dishes),
+    [transcript, dishes],
+  );
 
   const parsedTotal = parsedMatches.reduce((sum, m) => {
     const delta = m.modifiers.reduce((s, mod) => s + mod.priceDelta, 0);
@@ -369,28 +403,68 @@ export const MichiHubScreen: React.FC<MichiHubScreenProps> = ({
     return lastReplyId !== lastSpoken;
   };
 
-  // SFX Web Audio API: Sonidos de campanilla y efectos para Michi (100% gratuito)
-  const playNyanSound = () => {
+  const getOrCreateAudioContext = (): AudioContext | null => {
     try {
-      const audioCtx = new (window.AudioContext || (window as any).webkitAudioContext)();
+      const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
+      if (!AudioCtx) return null;
+      if (!audioCtxRef.current) {
+        audioCtxRef.current = new AudioCtx();
+      }
+      if (audioCtxRef.current.state === 'suspended') {
+        audioCtxRef.current.resume().catch(() => {});
+      }
+      return audioCtxRef.current;
+    } catch {
+      return null;
+    }
+  };
+
+  // SFX Web Audio API: Sonidos de campanilla y maullido sintético de Michi (100% compatible con Linux/PipeWire)
+  const playNyanSound = (isMeowFallback = false) => {
+    try {
+      const audioCtx = getOrCreateAudioContext();
+      if (!audioCtx) return;
+      const now = audioCtx.currentTime;
       const osc = audioCtx.createOscillator();
       const gain = audioCtx.createGain();
-      osc.type = 'triangle';
-      osc.frequency.setValueAtTime(650, audioCtx.currentTime);
-      osc.frequency.exponentialRampToValueAtTime(1150, audioCtx.currentTime + 0.12);
-      osc.frequency.exponentialRampToValueAtTime(820, audioCtx.currentTime + 0.28);
-      gain.gain.setValueAtTime(0.12, audioCtx.currentTime);
-      gain.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 0.28);
-      osc.connect(gain);
-      gain.connect(audioCtx.destination);
-      osc.start();
-      osc.stop(audioCtx.currentTime + 0.28);
+      osc.type = isMeowFallback ? 'sine' : 'triangle';
+
+      if (isMeowFallback) {
+        // Dos notas cálidas estilo "Miau" expresivo para confirmación auditiva
+        const baseFreq = catGender === 'hembra' ? 660 : 520;
+        osc.frequency.setValueAtTime(baseFreq, now);
+        osc.frequency.exponentialRampToValueAtTime(baseFreq * 1.32, now + 0.11);
+        osc.frequency.exponentialRampToValueAtTime(baseFreq * 0.9, now + 0.28);
+        gain.gain.setValueAtTime(0.001, now);
+        gain.gain.linearRampToValueAtTime(0.16, now + 0.03);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.30);
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+        osc.start(now);
+        osc.stop(now + 0.31);
+      } else {
+        osc.frequency.setValueAtTime(650, now);
+        osc.frequency.exponentialRampToValueAtTime(1150, now + 0.12);
+        osc.frequency.exponentialRampToValueAtTime(820, now + 0.28);
+        gain.gain.setValueAtTime(0.12, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.28);
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+        osc.start(now);
+        osc.stop(now + 0.29);
+      }
     } catch (_) {}
   };
 
-  // Síntesis de voz con soporte para estilos Anime y voces naturales gratis
+  // Síntesis de voz con soporte para estilos Anime, voces naturales y fallback audible en sistemas sin TTS
   const speakLine = (line: string, customRate?: number, overrideStyle?: MichiVoiceType, replyId?: string) => {
-    if (!config.voiceEnabled || typeof window === 'undefined' || !('speechSynthesis' in window)) {
+    if (!config.voiceEnabled) {
+      return;
+    }
+
+    if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
+      playNyanSound(true);
+      setTtsWarning('Tu navegador no soporta síntesis de voz Web Speech. Michi respondió con sonido y texto.');
       return;
     }
 
@@ -403,40 +477,53 @@ export const MichiHubScreen: React.FC<MichiHubScreenProps> = ({
       setLastSpokenId(replyId);
     }
 
+    const voicesNow = window.speechSynthesis.getVoices();
+    if (voicesNow.length === 0) {
+      // Sin voces TTS en el SO (común en Linux sin speech-dispatcher/espeak-ng): emitir maullido audible inmediato
+      playNyanSound(true);
+      setTtsWarning('No se detectaron voces de texto a voz en tu sistema Linux (espeak-ng / speech-dispatcher). Se reproduce sonido Michi + respuesta escrita.');
+      return;
+    }
+
     try {
-      window.speechSynthesis.cancel();
+      stopSpeaking();
       const utterance = new SpeechSynthesisUtterance(cleanSpoken);
       utterance.lang = 'es-PE';
+      utterance.volume = 1;
 
-      let resumeTimer: any = null;
+      let started = false;
 
       utterance.onstart = () => {
+        started = true;
+        if (speakFallbackTimerRef.current) {
+          window.clearTimeout(speakFallbackTimerRef.current);
+          speakFallbackTimerRef.current = null;
+        }
+        setTtsWarning(null);
         setIsSpeaking(true);
         isSpeakingRef.current = true;
-        resumeTimer = setInterval(() => {
-          if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-            if (!window.speechSynthesis.speaking) {
-              clearInterval(resumeTimer);
-            } else {
-              window.speechSynthesis.pause();
-              window.speechSynthesis.resume();
-            }
-          }
-        }, 5000);
       };
 
       utterance.onend = () => {
-        if (resumeTimer) clearInterval(resumeTimer);
+        if (speakFallbackTimerRef.current) {
+          window.clearTimeout(speakFallbackTimerRef.current);
+          speakFallbackTimerRef.current = null;
+        }
         (window as any).__michiActiveUtterance = null;
         setIsSpeaking(false);
         isSpeakingRef.current = false;
       };
 
       utterance.onerror = () => {
-        if (resumeTimer) clearInterval(resumeTimer);
+        if (speakFallbackTimerRef.current) {
+          window.clearTimeout(speakFallbackTimerRef.current);
+          speakFallbackTimerRef.current = null;
+        }
         (window as any).__michiActiveUtterance = null;
         setIsSpeaking(false);
         isSpeakingRef.current = false;
+        playNyanSound(true);
+        setTtsWarning('El motor de voz del navegador no pudo reproducir audio hablado; usando sonido Michi + texto.');
       };
 
       (window as any).__michiActiveUtterance = utterance;
@@ -448,44 +535,44 @@ export const MichiHubScreen: React.FC<MichiHubScreenProps> = ({
 
       if (voiceStyle === 'anime-kawaii') {
         playNyanSound();
-        chosenPitch = 1.48; // Agudo anime waifu/neko
+        chosenPitch = 1.48;
         chosenRate = 1.12;
       } else if (voiceStyle === 'anime-shonen') {
-        chosenPitch = 1.15; // Shonen culinario enérgico
+        chosenPitch = 1.15;
         chosenRate = 1.15;
       } else if (voiceStyle === 'chibi') {
         playNyanSound();
-        chosenPitch = 1.65; // Chibi súper tierno
+        chosenPitch = 1.65;
         chosenRate = 1.18;
       } else if (voiceStyle === 'tom') {
-        chosenPitch = 1.35; // Talking Tom divertido
+        chosenPitch = 1.35;
         chosenRate = 1.08;
       } else if (voiceStyle === 'dulce' || catGender === 'hembra') {
-        chosenPitch = 1.25; // Michita: dulce y alegre
+        chosenPitch = 1.25;
         chosenRate = 1.0;
       } else {
-        chosenPitch = 1.05; // Michi: varonil y claro
+        chosenPitch = 1.05;
         chosenRate = 1.0;
       }
 
       // Selección de la voz más realista y humana disponible respetando el género
       let voiceToUse: SpeechSynthesisVoice | null = null;
       const isHembra = catGender === 'hembra' || voiceStyle === 'dulce' || voiceStyle === 'anime-kawaii' || voiceStyle === 'chibi';
+      const activeList = systemVoices.length > 0 ? systemVoices : voicesNow;
 
       if (isHembra) {
-        // Michita: priorizar voces estrictamente femeninas en español
-        if (selectedVoiceName && systemVoices.length > 0) {
-          const matched = systemVoices.find((v) => v.name === selectedVoiceName);
+        if (selectedVoiceName && activeList.length > 0) {
+          const matched = activeList.find((v) => v.name === selectedVoiceName);
           if (matched && !/(jorge|alvaro|raul|pablo|enrique|diego|carlos|pedro|mateo|male|hombre|david|julio)/i.test(matched.name)) {
             voiceToUse = matched;
           }
         }
-        if (!voiceToUse && systemVoices.length > 0) {
-          voiceToUse = systemVoices.find((v) =>
+        if (!voiceToUse && activeList.length > 0) {
+          voiceToUse = activeList.find((v) =>
             /(salma|dalia|elvira|paulina|elena|sabina|helena|laura|monica|paloma|carmen|marta|conchita|lucia|victoria|female|mujer)/i.test(v.name)
-          ) || systemVoices.find((v) =>
+          ) || activeList.find((v) =>
             v.lang.toLowerCase().startsWith('es') && !/(jorge|alvaro|raul|pablo|enrique|diego|carlos|pedro|mateo|male|hombre|david|julio)/i.test(v.name)
-          ) || systemVoices.find((v) => v.lang.toLowerCase().startsWith('es')) || null;
+          ) || activeList.find((v) => v.lang.toLowerCase().startsWith('es')) || activeList[0] || null;
         }
 
         if (voiceToUse) {
@@ -497,16 +584,15 @@ export const MichiHubScreen: React.FC<MichiHubScreenProps> = ({
           chosenPitch = Math.max(chosenPitch, 1.30);
         }
       } else {
-        // Michi: Voces masculinas
-        if (selectedVoiceName && systemVoices.length > 0) {
-          voiceToUse = systemVoices.find((v) => v.name === selectedVoiceName) || null;
+        if (selectedVoiceName && activeList.length > 0) {
+          voiceToUse = activeList.find((v) => v.name === selectedVoiceName) || null;
         }
-        if (!voiceToUse && systemVoices.length > 0) {
-          voiceToUse = systemVoices.find((v) =>
+        if (!voiceToUse && activeList.length > 0) {
+          voiceToUse = activeList.find((v) =>
             /natural|online|neural/i.test(v.name) && /(jorge|alvaro|enrique|male|hombre)/i.test(v.name)
-          ) || systemVoices.find((v) =>
+          ) || activeList.find((v) =>
             /(jorge|alvaro|raul|pablo|enrique|diego|carlos|pedro|mateo|male|hombre)/i.test(v.name) && v.lang.toLowerCase().startsWith('es')
-          ) || systemVoices.find((v) => v.lang.toLowerCase().startsWith('es')) || null;
+          ) || activeList.find((v) => v.lang.toLowerCase().startsWith('es')) || activeList[0] || null;
         }
         if (voiceToUse) {
           utterance.voice = voiceToUse;
@@ -515,7 +601,6 @@ export const MichiHubScreen: React.FC<MichiHubScreenProps> = ({
 
       if (voiceToUse) {
         utterance.voice = voiceToUse;
-        // Si es una voz Natural/Online de Azure, mantener pitch en 1.0 para conservar su timbre humano de estudio
         if (/natural|online|neural/i.test(voiceToUse.name) && (voiceStyle === 'energico' || voiceStyle === 'dulce')) {
           chosenPitch = 1.0;
           chosenRate = 1.0;
@@ -526,8 +611,20 @@ export const MichiHubScreen: React.FC<MichiHubScreenProps> = ({
       utterance.rate = chosenRate;
 
       window.speechSynthesis.speak(utterance);
+
+      // Si el motor TTS del SO se queda mudo (>500ms sin onstart), sonar fallback Web Audio y liberar estado
+      speakFallbackTimerRef.current = window.setTimeout(() => {
+        if (!started) {
+          setIsSpeaking(false);
+          isSpeakingRef.current = false;
+          playNyanSound(true);
+          setTtsWarning('El sistema no inició la voz hablada (verifica espeak-ng/speech-dispatcher o volumen del navegador). Michi emitió sonido de aviso.');
+        }
+      }, 500);
     } catch {
       setIsSpeaking(false);
+      isSpeakingRef.current = false;
+      playNyanSound(true);
     }
   };
 
@@ -610,6 +707,10 @@ export const MichiHubScreen: React.FC<MichiHubScreenProps> = ({
   const processUserInput = (rawText: string) => {
     const text = rawText.toLowerCase().trim();
     if (!text) return;
+
+    // Sincronizar transcripción inmediatamente y analizar platillos en el mismo ciclo
+    setTranscript(rawText);
+    const detectedMatches = parseDishesFromText(rawText, dishes);
 
     // Agregar lo que dijo el usuario al feed para que SE QUEDE visible
     addChatMessage('user', rawText);
@@ -696,9 +797,9 @@ export const MichiHubScreen: React.FC<MichiHubScreenProps> = ({
 
     // 5. Tomar y llevar el pedido
     if (/(quiero|dame|agrega|pon|traeme|trae|comprar|ordenar|pido|lleva|comanda)/i.test(text)) {
-      if (parsedMatches.length > 0) {
-        onAddParsedItemsToCart(parsedMatches);
-        const nombres = parsedMatches.map((m) => `${m.quantity}x ${m.dish.name}`).join(', ');
+      if (detectedMatches.length > 0) {
+        onAddParsedItemsToCart(detectedMatches);
+        const nombres = detectedMatches.map((m) => `${m.quantity}x ${m.dish.name}`).join(', ');
         const resp = catGender === 'hembra'
           ? `¡Anotado con cariño! He llevado ${nombres} a tu comanda para Mesa #${tableNumber} 💖 ¿Deseas pedir algo más?`
           : `¡Anotado! He llevado ${nombres} a tu comanda para Mesa #${tableNumber} 👍 ¿Deseas pedir algo más?`;
@@ -734,8 +835,8 @@ export const MichiHubScreen: React.FC<MichiHubScreenProps> = ({
     }
 
     // Default con platillos detectados o sugerencia
-    if (parsedMatches.length > 0) {
-      const nombres = parsedMatches.map((m) => `${m.quantity}x ${m.dish.name}`).join(', ');
+    if (detectedMatches.length > 0) {
+      const nombres = detectedMatches.map((m) => `${m.quantity}x ${m.dish.name}`).join(', ');
       const resp = `Detecté en tu voz: ${nombres}. Puedes pulsar "Llevar a mi pedido" para enviarlo directamente a la comanda 😺`;
       setAssistantReply(resp);
       setMichiPose('anotado');
@@ -753,18 +854,31 @@ export const MichiHubScreen: React.FC<MichiHubScreenProps> = ({
   // Control del micrófono continuo (Permite hablar seguido sin que se corte e interrumpe a Michi)
   const startListening = () => {
     stopSpeaking(); // Interrupción inmediata (Barge-in): si Michi estaba hablando, se calla
+    setMicStatusMessage(null);
 
     const SpeechRec =
       (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
 
     if (!SpeechRec) {
-      alert('Tu navegador no soporta entrada de voz por micrófono. Te recomendamos Google Chrome.');
+      setMicStatusMessage(
+        'Este navegador no soporta dictado por voz (Web Speech API). Usa el chat escrito aquí abajo o abre la app en Google Chrome.'
+      );
+      setShowKeyboardInput(true);
       return;
     }
 
     try {
+      if (activeRecRef.current) {
+        (activeRecRef.current as any).__manualStop = true;
+        try { activeRecRef.current.stop(); } catch (_) {}
+      }
       if (activeRec) {
+        (activeRec as any).__manualStop = true;
         try { activeRec.stop(); } catch (_) {}
+      }
+      if (speechTimerRef.current) {
+        clearTimeout(speechTimerRef.current);
+        speechTimerRef.current = null;
       }
 
       const rec = new SpeechRec();
@@ -772,47 +886,97 @@ export const MichiHubScreen: React.FC<MichiHubScreenProps> = ({
       rec.continuous = true; // Micrófono continuo para hablar con tranquilidad
       rec.interimResults = true;
 
+      let startedAt = 0;
+      let receivedResult = false;
+      let hadExplicitError = false;
+
       rec.onstart = () => {
+        startedAt = Date.now();
         setIsListening(true);
         setSecondsListening(0);
+        setMicStatusMessage(null);
       };
 
-      let timer: any = null;
-
       rec.onresult = (event: any) => {
-        // Si Michi está hablando a través del altavoz, IGNORAR lo que el micrófono escucha de su propia voz
-        // para que no se auto-interrumpa ni se corte.
-        if (isSpeakingRef.current) {
+        receivedResult = true;
+        // Ignorar solo si el sintetizador del navegador está hablando activamente por altavoz
+        if (isSpeakingRef.current && window.speechSynthesis?.speaking) {
           return;
         }
 
         let currentTranscript = '';
+        let hasFinal = false;
         for (let i = event.resultIndex; i < event.results.length; ++i) {
           currentTranscript += event.results[i][0].transcript;
+          if (event.results[i].isFinal) {
+            hasFinal = true;
+          }
         }
 
         const text = currentTranscript.trim();
         if (text) {
           setTranscript(text);
 
-          clearTimeout(timer);
-          timer = setTimeout(() => {
-            if (text.length > 2) {
-              processUserInput(text);
-            }
-          }, 1400);
+          if (speechTimerRef.current) {
+            clearTimeout(speechTimerRef.current);
+          }
+
+          if (hasFinal && text.length > 2) {
+            processUserInput(text);
+          } else {
+            speechTimerRef.current = window.setTimeout(() => {
+              if (text.length > 2) {
+                processUserInput(text);
+              }
+            }, 1300);
+          }
         }
       };
 
       rec.onerror = (e: any) => {
-        if (e.error !== 'no-speech') {
-          setIsListening(false);
+        const err = e?.error || 'desconocido';
+        if (err === 'no-speech' || err === 'aborted') {
+          return;
         }
+        hadExplicitError = true;
+        setIsListening(false);
+        activeRecRef.current = null;
+
+        if (err === 'not-allowed' || err === 'service-not-allowed') {
+          setMicStatusMessage(
+            'El navegador bloqueó el micrófono o el servicio de voz. Revisa los permisos del sitio o escribe tu pedido abajo.'
+          );
+        } else if (err === 'audio-capture') {
+          setMicStatusMessage(
+            'No se detectó un micrófono disponible en tu equipo. Puedes conversar con Michi escribiendo abajo.'
+          );
+        } else if (err === 'network') {
+          setMicStatusMessage(
+            'El dictado por voz en la nube fue rechazado o no está disponible en este navegador (común en Chromium/Vivaldi en Linux). Usa el chat escrito abajo o Google Chrome.'
+          );
+        } else {
+          setMicStatusMessage(
+            `No se pudo activar el dictado por voz (${err}). Puedes escribir tu pedido directamente abajo.`
+          );
+        }
+        setShowKeyboardInput(true);
       };
 
       rec.onend = () => {
         setIsListening(false);
         activeRecRef.current = null;
+        if (
+          !(rec as any).__manualStop &&
+          !hadExplicitError &&
+          !receivedResult &&
+          startedAt > 0 &&
+          Date.now() - startedAt < 1500
+        ) {
+          setMicStatusMessage(
+            'El reconocimiento de voz del navegador se detuvo al instante (en Vivaldi o navegadores Linux sin servicio de voz de Google). Usa el chat escrito abajo para pedir o conversar.'
+          );
+          setShowKeyboardInput(true);
+        }
       };
 
       rec.start();
@@ -821,15 +985,25 @@ export const MichiHubScreen: React.FC<MichiHubScreenProps> = ({
     } catch {
       setIsListening(false);
       activeRecRef.current = null;
+      setMicStatusMessage(
+        'No se pudo iniciar el micrófono. Verifica permisos o usa el chat escrito abajo.'
+      );
+      setShowKeyboardInput(true);
     }
   };
 
   const stopListening = () => {
+    if (speechTimerRef.current) {
+      clearTimeout(speechTimerRef.current);
+      speechTimerRef.current = null;
+    }
     if (activeRecRef.current) {
+      (activeRecRef.current as any).__manualStop = true;
       try { activeRecRef.current.stop(); } catch (_) {}
       activeRecRef.current = null;
     }
     if (activeRec) {
+      (activeRec as any).__manualStop = true;
       try { activeRec.stop(); } catch (_) {}
     }
     setIsListening(false);
@@ -951,57 +1125,57 @@ export const MichiHubScreen: React.FC<MichiHubScreenProps> = ({
   };
 
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-5 pb-28 lg:pb-10 space-y-6">
+    <div className="w-full flex-1 fluid-shell-pad py-7 pb-28 md:pb-12 space-y-6">
       {/* Top Header & Sub-Navigation */}
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <div className="text-xs font-semibold text-stone-500 dark:text-stone-400">
+          <div className="text-xs font-semibold text-[#6E6E73] dark:text-[#A1A1A6]">
             Asistente Virtual · Mesa #{tableNumber}
           </div>
-          <h1 className="text-2xl font-extrabold tracking-tight text-stone-900 dark:text-stone-50 flex items-center gap-2">
+          <h1 className="apple-display-lg text-[#1D1D1F] dark:text-white flex flex-wrap items-center gap-2.5 mt-0.5">
             <span>Michi AI Hub</span>
-            <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-amber-100 text-[#9E3304] dark:bg-amber-950/60 dark:text-amber-300">
+            <span className="px-3 py-1 rounded-full text-xs font-semibold bg-[#9E3304]/10 text-[#9E3304] dark:bg-amber-500/15 dark:text-amber-300">
               {catGender === 'hembra' ? '🎀 Michita Hembra' : '🐱 Michi Macho'}
             </span>
           </h1>
         </div>
 
         {/* Sub-view Navigation Pill */}
-        <div className="inline-flex p-1 rounded-2xl bg-stone-100 dark:bg-stone-800/80 border border-stone-200 dark:border-stone-700">
+        <div className="inline-flex flex-wrap sm:flex-nowrap max-w-full overflow-x-auto no-scrollbar p-1 rounded-full bg-[#F5F5F7] dark:bg-[#1D1B19] border border-black/[0.08] dark:border-white/[0.1]">
           <button
             type="button"
             onClick={() => setSubView('voz')}
-            className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold transition-colors min-h-[40px] whitespace-nowrap ${
+            className={`inline-flex items-center gap-2 px-5 py-2 rounded-full text-xs font-semibold transition-colors min-h-[40px] whitespace-nowrap ${
               subView === 'voz'
-                ? 'bg-white dark:bg-stone-900 text-[#9E3304] dark:text-amber-400 shadow-sm'
-                : 'text-stone-600 dark:text-stone-300'
+                ? 'bg-[#9E3304] text-white'
+                : 'text-[#1D1D1F] dark:text-stone-300'
             }`}
           >
-            <Mic className="w-4 h-4" />
+            <Mic className="w-4 h-4" aria-hidden="true" />
             <span>Voz en Vivo</span>
           </button>
           <button
             type="button"
             onClick={() => setSubView('apariencia')}
-            className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold transition-colors min-h-[40px] whitespace-nowrap ${
+            className={`inline-flex items-center gap-2 px-5 py-2 rounded-full text-xs font-semibold transition-colors min-h-[40px] whitespace-nowrap ${
               subView === 'apariencia'
-                ? 'bg-white dark:bg-stone-900 text-[#9E3304] dark:text-amber-400 shadow-sm'
-                : 'text-stone-600 dark:text-stone-300'
+                ? 'bg-[#9E3304] text-white'
+                : 'text-[#1D1D1F] dark:text-stone-300'
             }`}
           >
-            <Palette className="w-4 h-4" />
+            <Palette className="w-4 h-4" aria-hidden="true" />
             <span>Apariencia & Voz</span>
           </button>
           <button
             type="button"
             onClick={() => setSubView('gestos')}
-            className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold transition-colors min-h-[40px] whitespace-nowrap ${
+            className={`inline-flex items-center gap-2 px-5 py-2 rounded-full text-xs font-semibold transition-colors min-h-[40px] whitespace-nowrap ${
               subView === 'gestos'
-                ? 'bg-white dark:bg-stone-900 text-[#9E3304] dark:text-amber-400 shadow-sm'
-                : 'text-stone-600 dark:text-stone-300'
+                ? 'bg-[#9E3304] text-white'
+                : 'text-[#1D1D1F] dark:text-stone-300'
             }`}
           >
-            <Sparkles className="w-4 h-4" />
+            <Sparkles className="w-4 h-4" aria-hidden="true" />
             <span>Gestos & Voces</span>
           </button>
         </div>
@@ -1012,8 +1186,8 @@ export const MichiHubScreen: React.FC<MichiHubScreenProps> = ({
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
           {/* Columna Izquierda: Escenario Interactivo de Michi */}
           <div className="lg:col-span-6 space-y-5">
-            {/* Personaje Interactivo Central */}
-            <div className="rounded-3xl bg-gradient-to-b from-amber-500/10 via-white to-stone-50 dark:from-amber-950/20 dark:via-[#191614] dark:to-[#12100E] border border-amber-500/20 dark:border-stone-800 p-6 text-center relative overflow-hidden shadow-sm">
+            {/* Personaje Interactivo Central (Apple Flat Surface Tile) */}
+            <div className="rounded-[18px] bg-white dark:bg-[#1D1B19] border border-black/[0.08] dark:border-white/[0.1] p-6 text-center relative overflow-hidden">
               {/* Header con botón de voz ON/OFF y probar voz */}
               <div className="flex items-center justify-between gap-2 mb-3">
                 <div className="flex flex-wrap items-center gap-1.5">
@@ -1053,13 +1227,13 @@ export const MichiHubScreen: React.FC<MichiHubScreenProps> = ({
               </div>
 
               {/* Burbuja de diálogo grande de Michi */}
-              <div className="relative mx-auto max-w-md my-3 p-4 rounded-2xl bg-white dark:bg-stone-800 border-2 border-amber-400 dark:border-amber-600/60 shadow-md text-stone-900 dark:text-stone-100 text-sm sm:text-base font-medium leading-relaxed">
-                <div className="text-[11px] font-bold uppercase tracking-wider text-[#9E3304] dark:text-amber-400 mb-1 flex items-center justify-center gap-1.5">
-                  <Sparkles className="w-3 h-3" />
+              <div className="relative mx-auto max-w-md my-3 p-4 rounded-[18px] bg-white dark:bg-[#272729] border border-black/[0.08] dark:border-white/[0.12] text-[#1D1D1F] dark:text-stone-100 text-sm sm:text-base font-normal leading-relaxed">
+                <div className="text-[11px] font-semibold tracking-wider text-[#9E3304] dark:text-amber-400 mb-1 flex items-center justify-center gap-1.5">
+                  <Sparkles className="w-3 h-3" aria-hidden="true" />
                   <span>{config.name} dice:</span>
                 </div>
                 “{assistantReply}”
-                <div className="absolute -bottom-2 left-1/2 -translate-x-1/2 w-4 h-4 bg-white dark:bg-stone-800 border-b-2 border-r-2 border-amber-400 dark:border-amber-600/60 rotate-45" />
+                <div className="absolute -bottom-2 left-1/2 -translate-x-1/2 w-4 h-4 bg-white dark:bg-[#272729] border-b border-r border-black/[0.08] dark:border-white/[0.12] rotate-45" />
               </div>
 
               {/* Botón flotante para interrumpir cuando Michi esté hablando */}
@@ -1071,49 +1245,50 @@ export const MichiHubScreen: React.FC<MichiHubScreenProps> = ({
                       stopSpeaking();
                       processUserInput('espera, cambié de opinión');
                     }}
-                    className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-red-100 hover:bg-red-200 text-red-700 dark:bg-red-950/70 dark:text-red-300 dark:hover:bg-red-900 border border-red-300 dark:border-red-700 text-xs font-bold shadow-md animate-bounce transition-all cursor-pointer"
+                    className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-red-600 hover:bg-red-700 text-white text-xs font-semibold transition-colors min-h-[44px] cursor-pointer"
                   >
-                    <Hand className="w-4 h-4 text-red-600 animate-pulse" />
+                    <Hand className="w-4 h-4" aria-hidden="true" />
                     <span>✋ Interrumpir a Michi / Cambiar de opinión</span>
                   </button>
                 </div>
               )}
 
               {/* Escenario del Personaje (Tócame para interactuar) */}
-              <div
+              <button
+                type="button"
                 onClick={handleTouchMichi}
-                className={`cursor-pointer my-4 inline-block transition-transform duration-300 select-none ${
-                  isJumping ? 'scale-110 -translate-y-4' : 'hover:scale-105 active:scale-95'
+                aria-label={`Interactuar con ${config.name}`}
+                className={`cursor-pointer my-4 inline-flex flex-col items-center bg-transparent border-0 p-2 rounded-[18px] transition-transform duration-300 select-none ${
+                  isJumping ? 'scale-105 -translate-y-2' : 'hover:scale-[1.02] active:scale-95'
                 }`}
-                title="¡Tócame para interactuar como Talking Tom!"
+                title="¡Tócame para interactuar!"
               >
                 <div className="relative w-52 h-52 sm:w-64 sm:h-64 mx-auto flex items-center justify-center">
-                  <div className="absolute inset-0 rounded-full bg-gradient-to-t from-amber-400/20 to-transparent blur-xl pointer-events-none" />
                   <img
                     src={currentCatImage}
                     alt={`${config.name} interactivo`}
-                    className="w-full h-full object-contain filter drop-shadow-2xl"
+                    className="w-full h-full object-contain apple-product-shadow"
                   />
                 </div>
-                <div className="text-xs font-semibold text-stone-400 dark:text-stone-500 mt-1">
+                <span className="text-xs font-semibold text-[#6E6E73] dark:text-[#A1A1A6] mt-1">
                   👆 Toca a {config.name} para saludar o interactuar
-                </div>
-              </div>
+                </span>
+              </button>
 
               {/* Botón Principal de Micrófono para Hablar Continuo */}
               <div className="pt-2 max-w-sm mx-auto space-y-3">
                 <button
                   type="button"
                   onClick={toggleListening}
-                  className={`w-full inline-flex items-center justify-center gap-3 px-6 py-4 rounded-2xl text-sm font-bold text-white shadow-lg transition-all min-h-[52px] ${
+                  className={`w-full inline-flex items-center justify-center gap-3 px-6 py-4 rounded-full text-sm font-semibold text-white transition-colors min-h-[52px] ${
                     isListening
-                      ? 'bg-red-600 hover:bg-red-700 ring-4 ring-red-400/40 animate-pulse'
-                      : 'bg-[#9E3304] hover:bg-[#822802] ring-2 ring-amber-500/30'
+                      ? 'bg-red-600 hover:bg-red-700'
+                      : 'bg-[#9E3304] hover:bg-[#822802]'
                   }`}
                 >
                   {isListening ? (
                     <>
-                      <MicOff className="w-5 h-5 animate-spin" />
+                      <MicOff className="w-5 h-5" aria-hidden="true" />
                       <span>🔴 Escuchando en vivo... (Toca para pausar)</span>
                     </>
                   ) : (
@@ -1127,6 +1302,26 @@ export const MichiHubScreen: React.FC<MichiHubScreenProps> = ({
                 {isListening && (
                   <div className="text-xs font-mono font-bold text-red-600 dark:text-red-400">
                     Micrófono Continuo Activo · 00:{String(secondsListening).padStart(2, '0')} seg
+                  </div>
+                )}
+
+                {micStatusMessage && (
+                  <div
+                    role="status"
+                    aria-live="polite"
+                    className="rounded-2xl border border-amber-200 dark:border-amber-800/60 bg-amber-50/90 dark:bg-amber-950/40 px-4 py-2.5 text-left text-xs text-amber-900 dark:text-amber-200 leading-relaxed"
+                  >
+                    {micStatusMessage}
+                  </div>
+                )}
+
+                {ttsWarning && (
+                  <div
+                    role="status"
+                    aria-live="polite"
+                    className="rounded-2xl border border-stone-200 dark:border-stone-700 bg-stone-50 dark:bg-stone-800/80 px-4 py-2.5 text-left text-xs text-stone-600 dark:text-stone-300 leading-relaxed"
+                  >
+                    {ttsWarning}
                   </div>
                 )}
               </div>
@@ -1253,19 +1448,32 @@ export const MichiHubScreen: React.FC<MichiHubScreenProps> = ({
               </div>
 
               {showKeyboardInput && (
-                <div className="flex gap-2 pt-1">
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    const value = chatInput.trim();
+                    if (!value) return;
+                    processUserInput(value);
+                    setChatInput('');
+                  }}
+                  className="flex items-center gap-2 pt-1"
+                >
                   <input
                     type="text"
+                    value={chatInput}
+                    onChange={(e) => setChatInput(e.target.value)}
+                    aria-label={`Escribir mensaje para ${config.name}`}
                     placeholder="Escribe: ¿Qué comida está lista?, quiero 2 hamburguesas..."
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') {
-                        processUserInput(e.currentTarget.value);
-                        e.currentTarget.value = '';
-                      }
-                    }}
-                    className="flex-1 px-4 py-2.5 rounded-xl border border-stone-300 dark:border-stone-700 bg-stone-50 dark:bg-stone-800 text-xs text-stone-900 dark:text-stone-100 focus:outline-none focus:ring-2 focus:ring-[#9E3304]"
+                    className="flex-1 min-h-[44px] px-4 py-2.5 rounded-full border border-stone-300 dark:border-stone-700 bg-stone-50 dark:bg-stone-800 text-xs text-stone-900 dark:text-stone-100 focus:outline-none focus:ring-2 focus:ring-[#9E3304]"
                   />
-                </div>
+                  <button
+                    type="submit"
+                    disabled={!chatInput.trim()}
+                    className="min-h-[44px] px-5 rounded-full bg-[#9E3304] hover:bg-[#822802] disabled:opacity-45 disabled:pointer-events-none text-xs font-semibold text-white transition-colors shrink-0"
+                  >
+                    Enviar
+                  </button>
+                </form>
               )}
             </div>
           </div>
@@ -1343,7 +1551,7 @@ export const MichiHubScreen: React.FC<MichiHubScreenProps> = ({
                         className="flex items-center gap-3 p-3 rounded-xl bg-amber-50/60 dark:bg-amber-950/20 border border-amber-200/60 dark:border-amber-900/40"
                       >
                         <DishImage
-                          src={item.dish.imageUrl}
+                          src={item.dish.image}
                           alt={item.dish.name}
                           className="w-12 h-12 rounded-lg object-cover shrink-0"
                         />
@@ -1398,7 +1606,7 @@ export const MichiHubScreen: React.FC<MichiHubScreenProps> = ({
 
       {/* VISTA 2: APARIENCIA & CONFIGURACIÓN DE VOZ */}
       {subView === 'apariencia' && (
-        <div className="max-w-4xl space-y-6">
+        <div className="w-full space-y-6">
           <div className="rounded-2xl bg-white dark:bg-stone-900 border border-stone-200 dark:border-stone-800 p-6 space-y-6">
             <div>
               <h2 className="text-base font-bold text-stone-900 dark:text-stone-100">
@@ -1410,9 +1618,8 @@ export const MichiHubScreen: React.FC<MichiHubScreenProps> = ({
             </div>
 
             {/* Vista Previa Interactiva en Tiempo Real del Michi */}
-            <div className="flex flex-col sm:flex-row items-center gap-5 p-4 rounded-2xl bg-amber-500/10 border border-amber-500/20">
-              <div className="relative w-32 h-32 rounded-2xl bg-[#140F0B] border border-amber-500/30 flex items-center justify-center p-2 shadow-2xl shrink-0 overflow-hidden">
-                <div className="absolute inset-0 bg-gradient-to-t from-amber-500/10 to-transparent pointer-events-none" />
+            <div className="flex flex-col sm:flex-row items-center gap-5 p-4 rounded-[18px] bg-[#F5F5F7] dark:bg-[#252220] border border-black/[0.08] dark:border-white/[0.1]">
+              <div className="relative w-32 h-32 rounded-[14px] bg-[#1D1D1F] border border-white/[0.1] flex items-center justify-center p-2 shrink-0 overflow-hidden">
                 <img
                   src={getCatSprite(
                     draftConfig.gender || (draftConfig.furColor === 'Blanco' ? 'hembra' : 'macho'),
@@ -1420,7 +1627,7 @@ export const MichiHubScreen: React.FC<MichiHubScreenProps> = ({
                     draftConfig.outfit
                   )}
                   alt="Vista previa Michi en Vivo"
-                  className="w-full h-full object-contain filter drop-shadow-md transition-all duration-300 transform hover:scale-105"
+                  className="w-full h-full object-contain apple-product-shadow transition-transform duration-300 hover:scale-105"
                 />
               </div>
               <div className="space-y-1.5 text-center sm:text-left flex-1">
@@ -1663,9 +1870,9 @@ export const MichiHubScreen: React.FC<MichiHubScreenProps> = ({
               <button
                 type="button"
                 onClick={handleSaveAppearance}
-                className="px-6 py-2.5 rounded-xl bg-[#9E3304] hover:bg-[#822802] text-white text-xs font-bold shadow-md transition-colors flex items-center gap-2"
+                className="px-6 py-2.5 rounded-full bg-[#9E3304] hover:bg-[#822802] text-white text-xs font-semibold transition-colors flex items-center gap-2 min-h-[44px]"
               >
-                <Save className="w-4 h-4" />
+                <Save className="w-4 h-4" aria-hidden="true" />
                 <span>Guardar Cambios</span>
               </button>
             </div>
@@ -1677,7 +1884,7 @@ export const MichiHubScreen: React.FC<MichiHubScreenProps> = ({
       {subView === 'gestos' && (
         <div className="space-y-6">
           {/* 1. Selector de Estilo de Voz para Gestos y Michi */}
-          <div className="rounded-2xl bg-white dark:bg-stone-900 border border-stone-200 dark:border-stone-800 p-6 space-y-4 shadow-sm">
+          <div className="rounded-[18px] bg-white dark:bg-[#1D1B19] border border-black/[0.08] dark:border-white/[0.1] p-6 space-y-4">
             <div className="flex items-center justify-between">
               <div>
                 <h2 className="text-base font-bold text-stone-900 dark:text-stone-100 flex items-center gap-2">

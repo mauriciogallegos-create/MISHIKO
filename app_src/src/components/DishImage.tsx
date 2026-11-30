@@ -13,7 +13,7 @@ export const DishImage: React.FC<DishImageProps> = ({ src, alt, className = '' }
   if (failed) {
     return (
       <div
-        className={`flex flex-col items-center justify-center bg-gradient-to-br from-stone-200 to-stone-300 dark:from-stone-800 dark:to-stone-900 text-stone-500 dark:text-stone-400 p-4 text-center ${className}`}
+        className={`flex flex-col items-center justify-center bg-[#F5F5F7] dark:bg-[#272729] text-[#6E6E73] dark:text-[#A1A1A6] p-4 text-center ${className}`}
         role="img"
         aria-label={alt}
       >

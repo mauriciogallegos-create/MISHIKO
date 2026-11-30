@@ -26,6 +26,14 @@ public class PedidoResponse {
     private BigDecimal subtotal;
     private BigDecimal igv;
     private BigDecimal total;
+    private Boolean pagado;
+    private Boolean pagoSolicitado;
+    private String metodoPago;
+    private BigDecimal propina;
+    private String tipoComprobante;
+    private String documentoCliente;
+    private String razonSocialCliente;
+    private LocalDateTime paidAt;
     private List<DetallePedidoResponse> detalles;
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;

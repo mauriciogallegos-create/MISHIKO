@@ -7,6 +7,7 @@ import { DishImage } from './DishImage';
 interface AdminCatalogViewProps {
   dishes: Dish[];
   onToggleAvailability: (dishId: string) => void;
+  onUpdateStock?: (dishId: string, stockPorciones: number | null) => void;
   onAddDish: (dish: Dish) => void;
 }
 
@@ -23,6 +24,7 @@ const CATALOG_CATEGORIES: DishCategory[] = [
 export const AdminCatalogView: React.FC<AdminCatalogViewProps> = ({
   dishes,
   onToggleAvailability,
+  onUpdateStock,
   onAddDish,
 }) => {
   const [search, setSearch] = useState('');
@@ -201,15 +203,20 @@ export const AdminCatalogView: React.FC<AdminCatalogViewProps> = ({
 
       {/* Catalog Table */}
       <div className="rounded-2xl bg-white dark:bg-stone-900 border border-stone-200 dark:border-stone-800 overflow-hidden">
-        <div className="overflow-x-auto">
+        <div
+          className="overflow-x-auto"
+          tabIndex={0}
+          role="region"
+          aria-label="Tabla de catálogo de platillos"
+        >
           <table className="w-full text-left border-collapse">
             <thead>
               <tr className="border-b border-stone-200 dark:border-stone-800 text-xs font-semibold text-stone-500 dark:text-stone-400">
-                <th className="py-3.5 px-5">Platillo & Ficha</th>
-                <th className="py-3.5 px-4">Categoría</th>
-                <th className="py-3.5 px-4">Precio Venta</th>
-                <th className="py-3.5 px-4">Tiempo Estimado</th>
-                <th className="py-3.5 px-5 text-right">Estado Carta QR</th>
+                <th className="py-3.5 px-3.5">Platillo & Ficha</th>
+                <th className="py-3.5 px-3">Categoría & Estación</th>
+                <th className="py-3.5 px-3 whitespace-nowrap">Precio Venta</th>
+                <th className="py-3.5 px-3 whitespace-nowrap">Stock Porciones</th>
+                <th className="py-3.5 px-3.5 text-right whitespace-nowrap">Estado Carta QR</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-stone-100 dark:divide-stone-800">
@@ -222,8 +229,8 @@ export const AdminCatalogView: React.FC<AdminCatalogViewProps> = ({
                     key={dish.id}
                     className="hover:bg-stone-50/70 dark:hover:bg-stone-800/40 transition-colors"
                   >
-                    <td className="py-4 px-5">
-                      <div className="flex items-center gap-3.5">
+                    <td className="py-4 px-3.5">
+                      <div className="flex items-center gap-3">
                         <div className="relative w-14 h-14 rounded-xl overflow-hidden shrink-0">
                           <DishImage
                             src={dish.image}
@@ -239,7 +246,7 @@ export const AdminCatalogView: React.FC<AdminCatalogViewProps> = ({
                             </span>
                           )}
                         </div>
-                        <div className="min-w-0 max-w-md">
+                        <div className="min-w-0 max-w-xs">
                           <div
                             className={`text-sm font-bold ${
                               dish.available
@@ -268,13 +275,16 @@ export const AdminCatalogView: React.FC<AdminCatalogViewProps> = ({
                       </div>
                     </td>
 
-                    <td className="py-4 px-4">
-                      <span className="text-xs font-medium text-stone-700 dark:text-stone-300">
+                    <td className="py-4 px-3">
+                      <div className="text-xs font-medium text-stone-700 dark:text-stone-300">
                         {dish.category}
-                      </span>
+                      </div>
+                      <div className="text-[11px] text-stone-500 dark:text-stone-400">
+                        {dish.station} · <Clock className="w-3 h-3 inline" /> {dish.prepMinutes}
+                      </div>
                     </td>
 
-                    <td className="py-4 px-4">
+                    <td className="py-4 px-3 whitespace-nowrap">
                       <div className="text-sm font-bold tabular-nums text-[#9E3304] dark:text-amber-400">
                         S/ {dish.price.toFixed(2)}
                       </div>
@@ -283,11 +293,48 @@ export const AdminCatalogView: React.FC<AdminCatalogViewProps> = ({
                       </div>
                     </td>
 
-                    <td className="py-4 px-4">
-                      <span className="inline-flex items-center gap-1.5 text-xs text-stone-600 dark:text-stone-300 tabular-nums">
-                        <Clock className="w-3.5 h-3.5 text-stone-400" />
-                        {dish.prepMinutes}
-                      </span>
+                    <td className="py-4 px-3 whitespace-nowrap">
+                      {dish.stockPorciones != null ? (
+                        <div className="inline-flex items-center gap-1.5 rounded-full bg-stone-100 dark:bg-stone-800 px-2 py-1 text-xs tabular-nums">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              onUpdateStock?.(dish.id, Math.max(0, (dish.stockPorciones ?? 0) - 1))
+                            }
+                            className="w-6 h-6 rounded-full bg-white dark:bg-stone-900 font-bold hover:bg-stone-200 dark:hover:bg-stone-700"
+                            aria-label={`Restar stock de ${dish.name}`}
+                          >
+                            -
+                          </button>
+                          <span className="min-w-[2.2rem] text-center font-bold text-stone-800 dark:text-stone-100">
+                            {dish.stockPorciones} u
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => onUpdateStock?.(dish.id, (dish.stockPorciones ?? 0) + 1)}
+                            className="w-6 h-6 rounded-full bg-[#9E3304] text-white font-bold"
+                            aria-label={`Sumar stock de ${dish.name}`}
+                          >
+                            +
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => onUpdateStock?.(dish.id, null)}
+                            title="Cambiar a stock ilimitado"
+                            className="px-1.5 text-[10px] text-stone-500 hover:underline"
+                          >
+                            ∞
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => onUpdateStock?.(dish.id, 15)}
+                          className="px-3 py-1 rounded-full border border-stone-200 dark:border-stone-700 text-xs text-stone-600 dark:text-stone-300 hover:border-[#9E3304]"
+                        >
+                          ∞ · Limitar a 15
+                        </button>
+                      )}
                     </td>
 
                     <td className="py-4 px-5 text-right">

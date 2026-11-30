@@ -18,8 +18,11 @@ public class ProductoResponse {
     private String nombre;
     private String descripcion;
     private BigDecimal precio;
+    private BigDecimal costo;
     private String imagenUrl;
     private Boolean disponible;
+    private Integer stockPorciones;
+    private String estacion;
     private Integer tiempoPreparacion;
     private Integer ordenDisplay;
     private String alergenos;

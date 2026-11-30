@@ -7,31 +7,33 @@ import {
   Flame,
   Mic,
   Minus,
-  Moon,
   Plus,
   Search,
   ShoppingBag,
   Sparkles,
-  Sun,
   Trash2,
   Utensils,
   Wine,
 } from 'lucide-react';
-import { CartItem, Dish, DishCategory, DishModifier, MichiConfig } from '../types/mishiko';
+import { CartItem, Dish, DishCategory, DishModifier, MichiConfig, ThemeMode } from '../types/mishiko';
 import { DishImage } from './DishImage';
 import { MichiAvatar } from './MichiAvatar';
+import { ThemeSelector } from './ThemeSelector';
+import { SplitText } from './reactbits/SplitText';
+import { AmbientCanvas } from './reactbits/AmbientCanvas';
 
 interface DinerMenuScreenProps {
   dishes: Dish[];
   cart: CartItem[];
   tableNumber: string;
   isNightMode: boolean;
-  onToggleNightMode: () => void;
+  themeMode: ThemeMode;
+  onChangeTheme: (next: ThemeMode) => void;
   michiConfig: MichiConfig;
   michiGreeting: string;
   waitlistDishIds: string[];
   onToggleWaitlist: (dishId: string) => void;
-  onAddToCart: (dish: Dish, quantity: number, modifiers: DishModifier[]) => void;
+  onAddToCart: (dish: Dish, quantity: number, modifiers: DishModifier[], note?: string) => void;
   onUpdateCartQuantity: (cartItemId: string, delta: number) => void;
   onRemoveCartItem: (cartItemId: string) => void;
   onSubmitCartOrder: () => void;
@@ -54,7 +56,8 @@ export const DinerMenuScreen: React.FC<DinerMenuScreenProps> = ({
   cart,
   tableNumber,
   isNightMode,
-  onToggleNightMode,
+  themeMode,
+  onChangeTheme,
   michiConfig,
   michiGreeting,
   waitlistDishIds,
@@ -72,6 +75,7 @@ export const DinerMenuScreen: React.FC<DinerMenuScreenProps> = ({
     'dish-smash-doble': [],
   });
   const [quantities, setQuantities] = useState<Record<string, number>>({});
+  const [dishNotes, setDishNotes] = useState<Record<string, string>>({});
   const [michiBubbleOpen, setMichiBubbleOpen] = useState(false);
 
   const filteredDishes = useMemo(() => {
@@ -124,108 +128,116 @@ export const DinerMenuScreen: React.FC<DinerMenuScreenProps> = ({
     const modIds = selectedModifiers[dish.id] ?? [];
     const mods = dish.modifiers.filter((m) => modIds.includes(m.id));
     const qty = getDishQty(dish.id);
-    onAddToCart(dish, qty, mods);
+    const note = (dishNotes[dish.id] ?? '').trim();
+    onAddToCart(dish, qty, mods, note || undefined);
     setQuantities((prev) => ({ ...prev, [dish.id]: 1 }));
+    if (note) {
+      setDishNotes((prev) => ({ ...prev, [dish.id]: '' }));
+    }
   };
 
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-5 pb-28 lg:pb-10">
-      {/* Top Status & Night Bistro Toggle Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-4 mb-5">
-        <div>
-          <div className="flex items-center gap-2.5 text-xs font-medium text-stone-500 dark:text-stone-400">
-            <span>Mesa #{tableNumber} Conectada</span>
-            <span aria-hidden="true">·</span>
-            <span className="text-emerald-700 dark:text-emerald-400">Carta sincronizada en vivo</span>
-          </div>
-          <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-stone-900 dark:text-stone-50 mt-0.5">
-            {isNightMode ? 'Modo Oscuro · Menú Digital' : 'Menú Digital'}
-          </h1>
-        </div>
-
-        <div className="flex items-center gap-3">
-          <button
-            type="button"
-            onClick={onToggleNightMode}
-            className="inline-flex items-center gap-2 px-4 py-2 rounded-xl border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900 text-stone-800 dark:text-stone-100 text-xs font-semibold hover:bg-stone-50 dark:hover:bg-stone-800 transition-colors min-h-[40px] whitespace-nowrap shrink-0"
-          >
-            {isNightMode ? (
-              <>
-                <Sun className="w-4 h-4 text-amber-400" />
-                <span>Modo Claro</span>
-              </>
-            ) : (
-              <>
-                <Moon className="w-4 h-4 text-indigo-600" />
-                <span>Modo Oscuro</span>
-              </>
-            )}
-          </button>
-        </div>
-      </div>
-
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-        {/* Main Menu Column */}
-        <div className="lg:col-span-8 space-y-6">
-          {/* Search + Voice Input */}
-          <div className="relative flex items-center">
-            <Search className="w-4 h-4 text-stone-400 absolute left-4 pointer-events-none" />
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Buscar hamburguesa, ramen, bebidas..."
-              aria-label="Buscar en el menú"
-              className="w-full pl-11 pr-14 py-3.5 rounded-2xl bg-white dark:bg-stone-900 border border-stone-200 dark:border-stone-800 text-sm text-stone-900 dark:text-stone-100 placeholder:text-stone-400 focus:outline-none focus:ring-2 focus:ring-[#A63400]/30"
+    <div className="w-full flex-1 flex flex-col pb-28 md:pb-12">
+      {/* Full-bleed Gallery Hero Band with React Bits SplitText & subtle AmbientCanvas */}
+      <section className="relative overflow-hidden w-full bg-[#F5F5F7] dark:bg-[#1D1B19] border-b border-black/[0.06] dark:border-white/[0.08] fluid-shell-pad py-8 sm:py-12">
+        <AmbientCanvas />
+        <div className="relative z-10 flex flex-wrap items-end justify-between gap-6">
+          <div className="space-y-2 max-w-3xl">
+            <div className="flex flex-wrap items-center gap-2 text-xs font-semibold tracking-[-0.01em] text-[#6E6E73] dark:text-[#A1A1A6]">
+              <span>Mesa #{tableNumber} Conectada</span>
+              <span aria-hidden="true">·</span>
+              <span className="text-[#9E3304] dark:text-amber-400">
+                Carta sincronizada en vivo
+              </span>
+            </div>
+            <SplitText
+              text={
+                themeMode === 'negro'
+                  ? 'Modo Negro · Menú Digital'
+                  : themeMode === 'matcha'
+                    ? 'Matcha & Oro · Menú Digital'
+                    : 'Menú Digital'
+              }
+              as="h1"
+              className="apple-hero-display text-[#1D1D1F] dark:text-white"
             />
+            <p className="text-[17px] leading-[1.44] text-[#6E6E73] dark:text-[#CCCCCC]">
+              Cocina tradicional y fusión servida directo a tu mesa. Explora, personaliza y ordena al instante.
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-3">
+            <ThemeSelector theme={themeMode} onChange={onChangeTheme} />
+          </div>
+        </div>
+      </section>
+
+      {/* Edge-to-edge Dark Architectural Michi Showcase Band (Alternating Tile, Zero Card-in-Card Nesting) */}
+      <section className="w-full bg-[#1D1D1F] dark:bg-[#252220] text-white fluid-shell-pad py-5 border-b border-white/[0.08]">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+          <div className="flex items-center gap-4 sm:gap-5 min-w-0">
+            <div className="shrink-0 apple-product-shadow rounded-full">
+              <MichiAvatar config={michiConfig} size="sm" />
+            </div>
+            <div className="min-w-0 space-y-1">
+              <div className="flex items-center gap-2 text-xs font-semibold text-amber-400">
+                <Sparkles className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                <span>{michiConfig.name} en Vivo</span>
+                <span aria-hidden="true">·</span>
+                <span className="text-white/70 font-normal">Voz Activa</span>
+              </div>
+              <p className="text-base sm:text-[17px] font-normal text-white leading-[1.44] line-clamp-2">
+                {michiBubbleOpen
+                  ? `¡Miau! Soy ${michiConfig.name}, atendiendo Mesa #${tableNumber}. Te recomiendo nuestro Ramen Criollo o la Smash Burger Doble.`
+                  : michiGreeting}
+              </p>
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-3 shrink-0">
+            <button
+              type="button"
+              onClick={() => setMichiBubbleOpen((v) => !v)}
+              className="px-5 py-2.5 rounded-full bg-[#9E3304] hover:bg-[#822802] text-white text-sm font-normal transition-colors min-h-[44px] whitespace-nowrap"
+            >
+              {michiBubbleOpen ? 'Ocultar saludo' : '¡Saludar!'}
+            </button>
             <button
               type="button"
               onClick={onOpenMichiVoice}
-              title="Pedir por voz con Michi AI"
-              aria-label="Pedir por voz con Michi AI"
-              className="absolute right-2 w-10 h-10 rounded-xl bg-violet-100 dark:bg-violet-950/60 text-violet-700 dark:text-violet-300 flex items-center justify-center hover:bg-violet-200 dark:hover:bg-violet-900/70 transition-colors"
+              className="px-5 py-2.5 rounded-full border border-white/30 hover:border-white/60 text-white text-sm font-normal transition-colors min-h-[44px] whitespace-nowrap"
             >
-              <Mic className="w-4 h-4" />
+              Pedir por voz
             </button>
           </div>
+        </div>
+      </section>
 
-          {/* Michi en Vivo Banner */}
-          <div className="rounded-2xl p-4 sm:p-5 bg-gradient-to-r from-[#E67E22] via-[#C9643B] to-[#6B4E9B] text-white shadow-sm">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-              <div className="flex items-center gap-4 min-w-0">
-                <MichiAvatar config={michiConfig} size="sm" />
-                <div className="min-w-0">
-                  <div className="flex items-center gap-2 text-xs text-white/90 font-medium">
-                    <Sparkles className="w-3.5 h-3.5 shrink-0" />
-                    <span>{michiConfig.name} en Vivo</span>
-                    <span aria-hidden="true">·</span>
-                    <span>Voz Activa</span>
-                  </div>
-                  <p className="text-sm font-medium text-white mt-0.5 line-clamp-2">
-                    {michiBubbleOpen
-                      ? `¡Miau! Soy ${michiConfig.name}, atendiendo Mesa #${tableNumber}. Te recomiendo nuestro Ramen Criollo o la Smash Burger Doble.`
-                      : michiGreeting}
-                  </p>
-                </div>
-              </div>
-              <div className="flex items-center gap-2 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => setMichiBubbleOpen((v) => !v)}
-                  className="px-4 py-2 rounded-xl bg-white text-[#9E3304] text-xs font-bold hover:bg-amber-50 transition-colors min-h-[40px] whitespace-nowrap"
-                >
-                  {michiBubbleOpen ? 'Ocultar saludo' : '¡Saludar!'}
-                </button>
-                <button
-                  type="button"
-                  onClick={onOpenMichiVoice}
-                  className="px-4 py-2 rounded-xl bg-black/25 hover:bg-black/35 text-white text-xs font-semibold transition-colors min-h-[40px] whitespace-nowrap"
-                >
-                  Pedir por voz
-                </button>
-              </div>
+      {/* Main Catalog Workspace (Adaptive Theme Canvas) */}
+      <div className="w-full flex-1 bg-[var(--mishiko-canvas)] fluid-shell-pad py-7 sm:py-9">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-7 xl:gap-10 items-start">
+          {/* Main Menu Column */}
+          <div className="lg:col-span-8 xl:col-span-9 space-y-7 min-w-0">
+            {/* Apple Pill Search Input */}
+            <div className="relative flex items-center">
+              <Search className="w-4 h-4 text-[#6E6E73] absolute left-5 pointer-events-none" aria-hidden="true" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Buscar hamburguesa, ramen, bebidas..."
+                aria-label="Buscar en el menú"
+                className="w-full min-h-[44px] pl-12 pr-14 py-2.5 rounded-full bg-[#F5F5F7] dark:bg-[#1D1B19] border border-black/[0.08] dark:border-white/[0.12] text-[17px] text-[#1D1D1F] dark:text-white placeholder:text-[#6E6E73] focus:outline-none"
+              />
+              <button
+                type="button"
+                onClick={onOpenMichiVoice}
+                title="Pedir por voz con Michi AI"
+                aria-label="Pedir por voz con Michi AI"
+                className="absolute right-1.5 w-9 h-9 rounded-full bg-[#9E3304] text-white flex items-center justify-center hover:bg-[#822802] transition-colors"
+              >
+                <Mic className="w-4 h-4" aria-hidden="true" />
+              </button>
             </div>
-          </div>
 
           {/* Night Bistro Mode: Especiales de Luna Carousel */}
           {isNightMode && nightSpecials.length > 0 && (
@@ -241,47 +253,46 @@ export const DinerMenuScreen: React.FC<DinerMenuScreenProps> = ({
                   Chef & Sommelier
                 </span>
               </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
                 {nightSpecials.map((special) => (
                   <div
                     key={special.id}
-                    className="rounded-2xl overflow-hidden bg-[#1D1916] border border-stone-800 flex flex-col"
+                    className="rounded-[18px] overflow-hidden bg-[#1D1B19] border border-white/[0.1] flex flex-col"
                   >
-                    <div className="relative h-40">
+                    <div className="relative h-44">
                       <DishImage
                         src={special.image}
                         alt={special.name}
                         className="w-full h-full object-cover"
                       />
-                      <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/20 to-transparent" />
-                      <span className="absolute top-3 left-3 text-xs font-semibold text-amber-300 bg-black/60 backdrop-blur-sm px-2.5 py-1 rounded-lg">
+                      <span className="absolute top-3 left-3 text-xs font-semibold text-amber-300 bg-black/75 apple-frosted px-3 py-1 rounded-full">
                         {special.highlightLabel}
                       </span>
-                      <span className="absolute bottom-3 right-3 text-sm font-bold tabular-nums text-white bg-[#A63400] px-2.5 py-1 rounded-lg">
+                      <span className="absolute bottom-3 right-3 text-sm font-semibold tabular-nums text-white bg-[#9E3304] px-3 py-1 rounded-full">
                         S/ {special.price.toFixed(2)}
                       </span>
                     </div>
-                    <div className="p-4 flex-1 flex flex-col justify-between gap-3">
+                    <div className="p-5 flex-1 flex flex-col justify-between gap-3">
                       <div>
-                        <h3 className="text-base font-bold text-stone-100">
+                        <h3 className="text-[19px] font-semibold text-white">
                           {special.name}
                         </h3>
-                        <p className="text-xs text-stone-400 mt-1 line-clamp-2">
+                        <p className="text-sm text-[#CCCCCC] mt-1 line-clamp-2">
                           {special.description}
                         </p>
                       </div>
-                      <div className="flex items-center justify-between pt-2 border-t border-stone-800">
+                      <div className="flex items-center justify-between pt-3 border-t border-white/[0.08]">
                         <span className="text-xs text-amber-300/90 flex items-center gap-1.5">
-                          <Wine className="w-3.5 h-3.5" />
+                          <Wine className="w-3.5 h-3.5" aria-hidden="true" />
                           {special.pairing ?? 'Sugerencia nocturna'}
                         </span>
                         <button
                           type="button"
                           onClick={() => handleAddDish(special)}
-                          className="w-9 h-9 rounded-xl bg-amber-500 text-stone-950 font-bold flex items-center justify-center hover:bg-amber-400 transition-colors"
+                          className="w-10 h-10 rounded-full bg-[#9E3304] text-white font-semibold flex items-center justify-center hover:bg-[#822802] transition-colors"
                           aria-label={`Agregar ${special.name}`}
                         >
-                          <Plus className="w-4 h-4" />
+                          <Plus className="w-4 h-4" aria-hidden="true" />
                         </button>
                       </div>
                     </div>
@@ -291,7 +302,7 @@ export const DinerMenuScreen: React.FC<DinerMenuScreenProps> = ({
             </section>
           )}
 
-          {/* Category Tabs */}
+          {/* Category Tabs (Apple Pill Grammar) */}
           <div
             className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1"
             role="tablist"
@@ -306,10 +317,10 @@ export const DinerMenuScreen: React.FC<DinerMenuScreenProps> = ({
                   role="tab"
                   aria-selected={active}
                   onClick={() => setActiveCategory(category)}
-                  className={`px-4 py-2 rounded-xl text-xs font-semibold transition-colors whitespace-nowrap shrink-0 min-h-[40px] ${
+                  className={`px-5 py-2 rounded-full text-sm font-normal transition-colors whitespace-nowrap shrink-0 min-h-[44px] ${
                     active
                       ? 'bg-[#9E3304] text-white'
-                      : 'bg-white dark:bg-stone-900 text-stone-700 dark:text-stone-300 border border-stone-200 dark:border-stone-800 hover:bg-stone-100 dark:hover:bg-stone-800'
+                      : 'bg-[#F5F5F7] dark:bg-[#1D1B19] text-[#1D1D1F] dark:text-[#F5F5F7] border border-black/[0.08] dark:border-white/[0.1] hover:bg-stone-200/70 dark:hover:bg-[#272729]'
                   }`}
                 >
                   {category}
@@ -320,12 +331,12 @@ export const DinerMenuScreen: React.FC<DinerMenuScreenProps> = ({
 
           {/* Dishes List */}
           {filteredDishes.length === 0 ? (
-            <div className="rounded-2xl bg-white dark:bg-stone-900 border border-stone-200 dark:border-stone-800 p-10 text-center">
-              <Utensils className="w-8 h-8 text-stone-400 mx-auto mb-3" />
-              <p className="text-base font-semibold text-stone-900 dark:text-stone-100">
+            <div className="rounded-[18px] bg-[#F5F5F7] dark:bg-[#1D1B19] border border-black/[0.08] dark:border-white/[0.1] p-12 text-center">
+              <Utensils className="w-8 h-8 text-[#6E6E73] mx-auto mb-3" />
+              <p className="text-[17px] font-semibold text-[#1D1D1F] dark:text-white">
                 No encontramos platillos con "{searchQuery}"
               </p>
-              <p className="text-sm text-stone-500 dark:text-stone-400 mt-1">
+              <p className="text-sm text-[#6E6E73] dark:text-[#A1A1A6] mt-1">
                 Prueba otra categoría o pregúntale por voz a {michiConfig.name}.
               </p>
               <button
@@ -334,13 +345,13 @@ export const DinerMenuScreen: React.FC<DinerMenuScreenProps> = ({
                   setSearchQuery('');
                   setActiveCategory('Todos');
                 }}
-                className="mt-4 px-4 py-2 rounded-xl bg-stone-900 dark:bg-stone-100 text-white dark:text-stone-900 text-xs font-semibold"
+                className="mt-5 px-6 py-2.5 rounded-full bg-[#9E3304] text-white text-sm font-normal min-h-[44px]"
               >
                 Restablecer filtros
               </button>
             </div>
           ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+            <div className="grid grid-cols-1 sm:grid-cols-[repeat(auto-fill,minmax(min(100%,17.5rem),1fr))] gap-6 cq-cards">
               {filteredDishes.map((dish, idx) => {
                 const isFeatured = idx === 0 && activeCategory === 'Todos' && !searchQuery;
                 const activeMods = selectedModifiers[dish.id] ?? [];
@@ -354,69 +365,83 @@ export const DinerMenuScreen: React.FC<DinerMenuScreenProps> = ({
                 return (
                   <article
                     key={dish.id}
-                    className={`rounded-2xl bg-white dark:bg-stone-900 border border-stone-200/90 dark:border-stone-800 overflow-hidden flex flex-col justify-between transition-shadow ${
-                      isFeatured ? 'md:col-span-2' : ''
-                    } ${!dish.available ? 'opacity-85' : ''}`}
+                    className={`dish-card min-w-0 rounded-[18px] bg-[#F5F5F7] dark:bg-[#1D1B19] border border-black/[0.08] dark:border-white/[0.1] flex flex-col justify-between ${
+                      isFeatured ? 'sm:col-span-2' : ''
+                    } ${!dish.available ? 'opacity-80' : ''}`}
                   >
-                    <div>
-                      <div className={`relative ${isFeatured ? 'h-56 sm:h-64' : 'h-44'}`}>
+                    <div className="min-w-0">
+                      <div className={`relative overflow-clip rounded-t-[18px] ${isFeatured ? 'h-60 sm:h-72' : 'h-48'}`}>
                         <DishImage
                           src={dish.image}
                           alt={dish.name}
                           className={`w-full h-full object-cover ${
-                            !dish.available ? 'grayscale' : ''
-                          }`}
+                            isFeatured ? 'apple-product-shadow' : ''
+                          } ${!dish.available ? 'grayscale' : ''}`}
                         />
-                        <div className="absolute inset-0 bg-gradient-to-t from-black/55 via-transparent to-transparent" />
                         {dish.available && dish.highlightLabel && (
-                          <span className="absolute top-3 left-3 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#9E3304] text-white text-xs font-semibold">
-                            <Flame className="w-3.5 h-3.5" />
+                          <span className="absolute top-3 left-3 inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#9E3304] text-white text-xs font-semibold">
+                            <Flame className="w-3.5 h-3.5" aria-hidden="true" />
                             {dish.highlightLabel}
                           </span>
                         )}
-                        <span className="absolute bottom-3 right-3 inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-black/70 text-white text-xs font-medium tabular-nums">
-                          <Clock className="w-3 h-3" />
+                        <span className="absolute bottom-3 right-3 inline-flex items-center gap-1 px-3 py-1 rounded-full bg-black/75 text-white text-xs tabular-nums">
+                          <Clock className="w-3 h-3" aria-hidden="true" />
                           {dish.prepMinutes}
                         </span>
                         {!dish.available && (
-                          <div className="absolute inset-0 bg-stone-900/45 flex items-center justify-center">
-                            <span className="px-4 py-1.5 rounded-lg bg-red-600 text-white text-xs font-bold tracking-wide">
+                          <div className="absolute inset-0 bg-black/50 flex items-center justify-center">
+                            <span className="px-4 py-1.5 rounded-full bg-red-600 text-white text-xs font-semibold tracking-wide">
                               AGOTADO
                             </span>
                           </div>
                         )}
                       </div>
 
-                      <div className="p-4 sm:p-5 space-y-3">
+                      <div className="p-5 sm:p-6 space-y-3">
                         <div className="flex items-start justify-between gap-3">
                           <div>
-                            <div className="text-xs text-stone-500 dark:text-stone-400 font-medium">
+                            <div className="text-xs text-[#6E6E73] dark:text-[#A1A1A6]">
                               {dish.category} · {dish.station}
                             </div>
-                            <h3 className="text-base sm:text-lg font-bold text-stone-900 dark:text-stone-50 mt-0.5">
+                            <h3 className="text-[19px] sm:text-[21px] font-semibold tracking-[-0.015em] text-[#1D1D1F] dark:text-white mt-0.5 leading-snug">
                               {dish.name}
                             </h3>
                           </div>
-                          <span className="text-base sm:text-lg font-bold tabular-nums text-[#A63400] dark:text-amber-400 shrink-0">
+                          <span className="text-[17px] font-semibold tabular-nums text-[#9E3304] dark:text-amber-400 shrink-0">
                             S/ {dish.price.toFixed(2)}
                           </span>
                         </div>
 
-                        <p className="text-sm text-stone-600 dark:text-stone-300 leading-relaxed line-clamp-2">
+                        <p className="text-sm sm:text-[15px] text-[#6E6E73] dark:text-[#CCCCCC] leading-[1.44] line-clamp-2">
                           {dish.description}
                         </p>
 
+                        {(dish.allergens || (dish.stockPorciones != null && dish.stockPorciones > 0 && dish.stockPorciones <= 8)) && (
+                          <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                            {dish.allergens && (
+                              <span className="px-2.5 py-0.5 rounded-full bg-white dark:bg-[#272729] border border-black/[0.08] dark:border-white/[0.1] text-[#6E6E73] dark:text-[#CCCCCC]">
+                                Alérgenos: {dish.allergens}
+                              </span>
+                            )}
+                            {dish.stockPorciones != null && dish.stockPorciones > 0 && dish.stockPorciones <= 8 && (
+                              <span className="px-2.5 py-0.5 rounded-full bg-amber-500/15 text-[#9E3304] dark:text-amber-300 font-semibold tabular-nums">
+                                Quedan {dish.stockPorciones} porciones
+                              </span>
+                            )}
+                          </div>
+                        )}
+
                         {dish.pairing && (
-                          <div className="rounded-xl px-3 py-2 bg-amber-50 dark:bg-amber-950/30 border border-amber-200/70 dark:border-amber-900/60 text-xs text-amber-900 dark:text-amber-200 flex items-center gap-2">
-                            <Wine className="w-3.5 h-3.5 shrink-0" />
+                          <div className="rounded-[11px] px-3.5 py-2 bg-white dark:bg-[#272729] border border-black/[0.06] dark:border-white/[0.08] text-xs text-[#1D1D1F] dark:text-amber-200 flex items-center gap-2">
+                            <Wine className="w-3.5 h-3.5 text-[#9E3304] dark:text-amber-400 shrink-0" aria-hidden="true" />
                             <span>Maridaje Sommelier: {dish.pairing}</span>
                           </div>
                         )}
 
                         {dish.available && dish.modifiers.length > 0 && (
                           <div className="pt-2 space-y-2">
-                            <div className="flex items-center justify-between text-xs text-stone-500 dark:text-stone-400">
-                              <span className="font-medium">Personalización</span>
+                            <div className="flex items-center justify-between text-xs text-[#6E6E73] dark:text-[#A1A1A6]">
+                              <span className="font-semibold">Personalización</span>
                               <span>Opcional</span>
                             </div>
                             <div className="flex flex-wrap gap-2">
@@ -427,13 +452,13 @@ export const DinerMenuScreen: React.FC<DinerMenuScreenProps> = ({
                                     key={mod.id}
                                     type="button"
                                     onClick={() => toggleModifier(dish.id, mod.id)}
-                                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors min-h-[34px] ${
+                                    className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs transition-colors min-h-[36px] bg-white dark:bg-[#272729] ${
                                       selected
-                                        ? 'bg-[#9E3304]/10 border-[#9E3304] text-[#9E3304] dark:bg-amber-500/15 dark:border-amber-400 dark:text-amber-300'
-                                        : 'bg-stone-50 dark:bg-stone-800/70 border-stone-200 dark:border-stone-700 text-stone-700 dark:text-stone-300 hover:bg-stone-100 dark:hover:bg-stone-800'
+                                        ? 'border-2 border-[#9E3304] dark:border-amber-400 text-[#9E3304] dark:text-amber-300 font-semibold'
+                                        : 'border border-black/[0.08] dark:border-white/[0.12] text-[#1D1D1F] dark:text-stone-200'
                                     }`}
                                   >
-                                    {selected && <Check className="w-3 h-3" />}
+                                    {selected && <Check className="w-3 h-3" aria-hidden="true" />}
                                     <span>{mod.label}</span>
                                   </button>
                                 );
@@ -441,41 +466,59 @@ export const DinerMenuScreen: React.FC<DinerMenuScreenProps> = ({
                             </div>
                           </div>
                         )}
+
+                        {dish.available && (
+                          <div className="pt-1">
+                            <input
+                              type="text"
+                              value={dishNotes[dish.id] ?? ''}
+                              onChange={(e) =>
+                                setDishNotes((prev) => ({
+                                  ...prev,
+                                  [dish.id]: e.target.value,
+                                }))
+                              }
+                              aria-label={`Nota o alergia para ${dish.name}`}
+                              placeholder="Nota o alergia (ej. sin maní, término 3/4)"
+                              className="w-full px-3.5 py-2 rounded-xl bg-white dark:bg-[#272729] border border-black/[0.08] dark:border-white/[0.1] text-xs text-[#1D1D1F] dark:text-stone-100 placeholder:text-[#6E6E73]/80 focus:outline-none focus:ring-2 focus:ring-[#9E3304]/40"
+                            />
+                          </div>
+                        )}
                       </div>
                     </div>
 
                     {/* Action Footer */}
-                    <div className="px-4 sm:px-5 pb-4 sm:pb-5 pt-2">
+                    <footer className="px-5 sm:px-6 pb-5 sm:pb-6 pt-2">
                       {dish.available ? (
-                        <div className="flex items-center justify-between gap-3">
-                          <div className="inline-flex items-center gap-1 bg-stone-100 dark:bg-stone-800 rounded-xl p-1">
+                        <div className="dish-actions">
+                          <div className="dish-stepper inline-flex items-center gap-1 bg-white dark:bg-[#272729] border border-black/[0.08] dark:border-white/[0.1] rounded-full p-1">
                             <button
                               type="button"
                               onClick={() => setDishQty(dish.id, qty - 1)}
                               aria-label="Disminuir cantidad"
-                              className="w-9 h-9 rounded-lg flex items-center justify-center text-stone-700 dark:text-stone-200 hover:bg-white dark:hover:bg-stone-700 transition-colors"
+                              className="w-9 h-9 rounded-full flex items-center justify-center text-[#1D1D1F] dark:text-white hover:bg-[#F5F5F7] dark:hover:bg-stone-700 transition-colors"
                             >
-                              <Minus className="w-4 h-4" />
+                              <Minus className="w-4 h-4" aria-hidden="true" />
                             </button>
-                            <span className="w-7 text-center text-sm font-bold tabular-nums text-stone-900 dark:text-stone-100">
+                            <span className="w-7 text-center text-sm font-semibold tabular-nums text-[#1D1D1F] dark:text-white">
                               {qty}
                             </span>
                             <button
                               type="button"
                               onClick={() => setDishQty(dish.id, qty + 1)}
                               aria-label="Aumentar cantidad"
-                              className="w-9 h-9 rounded-lg bg-[#9E3304] text-white flex items-center justify-center hover:bg-[#822802] transition-colors"
+                              className="w-9 h-9 rounded-full bg-[#9E3304] text-white flex items-center justify-center hover:bg-[#822802] transition-colors"
                             >
-                              <Plus className="w-4 h-4" />
+                              <Plus className="w-4 h-4" aria-hidden="true" />
                             </button>
                           </div>
 
                           <button
                             type="button"
                             onClick={() => handleAddDish(dish)}
-                            className="flex-1 inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[#9E3304] hover:bg-[#822802] text-white text-xs sm:text-sm font-semibold transition-colors min-h-[44px] tabular-nums whitespace-nowrap"
+                            className="dish-add-btn inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-full bg-[#9E3304] hover:bg-[#822802] text-white text-sm font-normal transition-colors min-h-[44px] tabular-nums whitespace-nowrap"
                           >
-                            <ShoppingBag className="w-4 h-4 shrink-0" />
+                            <ShoppingBag className="w-4 h-4 shrink-0" aria-hidden="true" />
                             <span>Agregar S/ {lineTotal.toFixed(2)}</span>
                           </button>
                         </div>
@@ -483,13 +526,13 @@ export const DinerMenuScreen: React.FC<DinerMenuScreenProps> = ({
                         <button
                           type="button"
                           onClick={() => onToggleWaitlist(dish.id)}
-                          className={`w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-xs font-semibold border transition-colors min-h-[44px] ${
+                          className={`w-full inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-full text-xs font-semibold border transition-colors min-h-[44px] ${
                             isWaitlisted
-                              ? 'bg-amber-50 dark:bg-amber-950/40 border-amber-400 text-amber-800 dark:text-amber-300'
-                              : 'bg-stone-50 dark:bg-stone-800 border-stone-200 dark:border-stone-700 text-stone-700 dark:text-stone-300 hover:bg-stone-100 dark:hover:bg-stone-700'
+                              ? 'bg-[#9E3304]/10 border-[#9E3304] text-[#9E3304] dark:text-amber-300'
+                              : 'bg-white dark:bg-[#272729] border-black/[0.08] dark:border-white/[0.12] text-[#1D1D1F] dark:text-stone-200'
                           }`}
                         >
-                          <Bell className="w-4 h-4" />
+                          <Bell className="w-4 h-4" aria-hidden="true" />
                           <span>
                             {isWaitlisted
                               ? 'Te avisaremos cuando regrese'
@@ -497,7 +540,7 @@ export const DinerMenuScreen: React.FC<DinerMenuScreenProps> = ({
                           </span>
                         </button>
                       )}
-                    </div>
+                    </footer>
                   </article>
                 );
               })}
@@ -505,30 +548,30 @@ export const DinerMenuScreen: React.FC<DinerMenuScreenProps> = ({
           )}
         </div>
 
-        {/* Desktop Sticky Order Summary Rail */}
-        <aside className="hidden lg:block lg:col-span-4 sticky top-20">
-          <div className="rounded-2xl bg-white dark:bg-stone-900 border border-stone-200 dark:border-stone-800 p-5 space-y-5">
-            <div className="flex items-center justify-between pb-4 border-b border-stone-200 dark:border-stone-800">
+        {/* Desktop Sticky Order Summary Rail (Apple Utility Card) */}
+        <aside className="hidden lg:block lg:col-span-4 xl:col-span-3 sticky top-[7.5rem]">
+          <div className="rounded-[18px] bg-[#F5F5F7] dark:bg-[#1D1B19] border border-black/[0.08] dark:border-white/[0.1] p-6 space-y-5">
+            <div className="flex items-center justify-between pb-4 border-b border-black/[0.08] dark:border-white/[0.1]">
               <div>
-                <h2 className="text-base font-bold text-stone-900 dark:text-stone-50">
+                <h2 className="text-[17px] font-semibold text-[#1D1D1F] dark:text-white">
                   Tu Bandeja · Mesa #{tableNumber}
                 </h2>
-                <p className="text-xs text-stone-500 dark:text-stone-400 mt-0.5">
+                <p className="text-xs text-[#6E6E73] dark:text-[#A1A1A6] mt-0.5">
                   Envío directo al KDS de cocina
                 </p>
               </div>
-              <span className="text-xs font-bold tabular-nums text-[#9E3304] dark:text-amber-400">
+              <span className="text-xs font-semibold tabular-nums text-[#9E3304] dark:text-amber-400">
                 {cartCount} ítems
               </span>
             </div>
 
             {cart.length === 0 ? (
               <div className="py-8 text-center space-y-3">
-                <ShoppingBag className="w-8 h-8 text-stone-300 dark:text-stone-600 mx-auto" />
-                <p className="text-sm font-medium text-stone-600 dark:text-stone-400">
+                <ShoppingBag className="w-8 h-8 text-[#6E6E73] mx-auto" />
+                <p className="text-sm font-semibold text-[#1D1D1F] dark:text-stone-300">
                   Tu bandeja está vacía
                 </p>
-                <p className="text-xs text-stone-400 dark:text-stone-500">
+                <p className="text-xs text-[#6E6E73] dark:text-[#A1A1A6]">
                   Agrega platillos del menú o usa el asistente por voz {michiConfig.name}.
                 </p>
                 <button
@@ -546,55 +589,60 @@ export const DinerMenuScreen: React.FC<DinerMenuScreenProps> = ({
                   {cart.map((item) => (
                     <li
                       key={item.cartItemId}
-                      className="flex items-start gap-3 pb-3 border-b border-stone-100 dark:border-stone-800 last:border-0 last:pb-0"
+                      className="flex items-start gap-3 pb-3 border-b border-black/[0.06] dark:border-white/[0.08] last:border-0 last:pb-0"
                     >
                       <DishImage
                         src={item.image}
                         alt={item.name}
-                        className="w-12 h-12 rounded-xl object-cover shrink-0"
+                        className="w-12 h-12 rounded-[8px] object-cover shrink-0"
                       />
                       <div className="flex-1 min-w-0">
                         <div className="flex items-start justify-between gap-2">
-                          <h4 className="text-xs font-bold text-stone-900 dark:text-stone-100 truncate">
+                          <h4 className="text-xs font-semibold text-[#1D1D1F] dark:text-white truncate">
                             {item.name}
                           </h4>
                           <button
                             type="button"
                             onClick={() => onRemoveCartItem(item.cartItemId)}
                             aria-label={`Quitar ${item.name}`}
-                            className="text-stone-400 hover:text-red-600 transition-colors"
+                            className="text-[#6E6E73] hover:text-red-600 transition-colors"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                           </button>
                         </div>
                         {item.selectedModifiers.length > 0 && (
-                          <p className="text-[11px] text-stone-500 dark:text-stone-400 mt-0.5 truncate">
+                          <p className="text-[11px] text-[#6E6E73] dark:text-[#A1A1A6] mt-0.5 truncate">
                             {item.selectedModifiers.map((m) => m.label).join(' · ')}
                           </p>
                         )}
+                        {item.note && (
+                          <p className="text-[11px] font-semibold text-[#9E3304] dark:text-amber-300 mt-0.5 truncate">
+                            Nota: {item.note}
+                          </p>
+                        )}
                         <div className="flex items-center justify-between mt-2">
-                          <div className="inline-flex items-center gap-2 bg-stone-100 dark:bg-stone-800 rounded-lg px-1.5 py-0.5">
+                          <div className="inline-flex items-center gap-2 bg-white dark:bg-[#272729] border border-black/[0.08] dark:border-white/[0.1] rounded-full px-1.5 py-0.5">
                             <button
                               type="button"
                               onClick={() => onUpdateCartQuantity(item.cartItemId, -1)}
-                              className="w-6 h-6 flex items-center justify-center text-stone-700 dark:text-stone-200"
+                              className="w-6 h-6 flex items-center justify-center text-[#1D1D1F] dark:text-white"
                               aria-label="Restar unidad"
                             >
                               <Minus className="w-3 h-3" />
                             </button>
-                            <span className="text-xs font-bold tabular-nums">
+                            <span className="text-xs font-semibold tabular-nums">
                               {item.quantity}
                             </span>
                             <button
                               type="button"
                               onClick={() => onUpdateCartQuantity(item.cartItemId, 1)}
-                              className="w-6 h-6 flex items-center justify-center text-stone-700 dark:text-stone-200"
+                              className="w-6 h-6 flex items-center justify-center text-[#1D1D1F] dark:text-white"
                               aria-label="Sumar unidad"
                             >
                               <Plus className="w-3 h-3" />
                             </button>
                           </div>
-                          <span className="text-xs font-bold tabular-nums text-stone-900 dark:text-stone-100">
+                          <span className="text-xs font-semibold tabular-nums text-[#1D1D1F] dark:text-white">
                             S/ {(item.unitPrice * item.quantity).toFixed(2)}
                           </span>
                         </div>
@@ -603,17 +651,17 @@ export const DinerMenuScreen: React.FC<DinerMenuScreenProps> = ({
                   ))}
                 </ul>
 
-                <div className="pt-3 border-t border-stone-200 dark:border-stone-800 space-y-2">
-                  <div className="flex items-center justify-between text-xs text-stone-500 dark:text-stone-400">
+                <div className="pt-3 border-t border-black/[0.08] dark:border-white/[0.1] space-y-3">
+                  <div className="flex items-center justify-between text-xs text-[#6E6E73] dark:text-[#A1A1A6]">
                     <span>Subtotal (inc. IGV)</span>
-                    <span className="font-bold text-base tabular-nums text-stone-900 dark:text-stone-50">
+                    <span className="font-semibold text-[17px] tabular-nums text-[#1D1D1F] dark:text-white">
                       S/ {cartSubtotal.toFixed(2)}
                     </span>
                   </div>
                   <button
                     type="button"
                     onClick={onSubmitCartOrder}
-                    className="w-full inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-[#9E3304] hover:bg-[#822802] text-white text-sm font-semibold transition-colors min-h-[46px]"
+                    className="w-full inline-flex items-center justify-center gap-2 px-5 py-3 rounded-full bg-[#9E3304] hover:bg-[#822802] text-white text-sm font-normal transition-colors min-h-[46px]"
                   >
                     <span>Confirmar y Enviar a Cocina</span>
                     <ArrowRight className="w-4 h-4" />
@@ -623,21 +671,22 @@ export const DinerMenuScreen: React.FC<DinerMenuScreenProps> = ({
             )}
           </div>
         </aside>
+        </div>
       </div>
 
-      {/* Mobile Floating Order Bar (only above bottom nav when cart > 0 or active order) */}
+      {/* Mobile Floating Sticky Bar (Apple Frosted Grammar) */}
       {cartCount > 0 && (
-        <div className="lg:hidden fixed bottom-18 left-3 right-3 z-30">
-          <div className="rounded-2xl bg-[#1C1917] dark:bg-stone-900 text-white p-3 shadow-lg border border-stone-800 flex items-center justify-between gap-3">
+        <div className="lg:hidden fixed bottom-[calc(4.5rem+env(safe-area-inset-bottom,0px))] md:bottom-4 left-3 right-3 z-30">
+          <div className="rounded-full bg-[#F5F5F7]/90 dark:bg-[#191614]/90 apple-frosted text-[#1D1D1F] dark:text-white p-2.5 pl-4 border border-black/[0.1] dark:border-white/[0.12] flex items-center justify-between gap-3">
             <div className="flex items-center gap-3 min-w-0">
-              <div className="w-10 h-10 rounded-xl bg-[#9E3304] flex items-center justify-center font-bold text-sm tabular-nums shrink-0">
+              <div className="w-9 h-9 rounded-full bg-[#9E3304] text-white flex items-center justify-center font-semibold text-sm tabular-nums shrink-0">
                 {cartCount}
               </div>
               <div className="min-w-0">
-                <div className="text-[11px] text-stone-300 truncate">
+                <div className="text-[11px] text-[#6E6E73] dark:text-[#A1A1A6] truncate">
                   Bandeja Mesa #{tableNumber}
                 </div>
-                <div className="text-sm font-bold tabular-nums">
+                <div className="text-sm font-semibold tabular-nums">
                   S/ {cartSubtotal.toFixed(2)}
                 </div>
               </div>
@@ -645,10 +694,10 @@ export const DinerMenuScreen: React.FC<DinerMenuScreenProps> = ({
             <button
               type="button"
               onClick={onSubmitCartOrder}
-              className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#9E3304] hover:bg-[#822802] text-white text-xs font-semibold min-h-[44px] whitespace-nowrap shrink-0"
+              className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-full bg-[#9E3304] hover:bg-[#822802] text-white text-xs font-normal min-h-[44px] whitespace-nowrap shrink-0"
             >
               <span>Enviar Pedido</span>
-              <ArrowRight className="w-3.5 h-3.5" />
+              <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
             </button>
           </div>
         </div>
