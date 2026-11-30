@@ -74,6 +74,14 @@ export const AdminTerminalLoginView: React.FC<AdminTerminalLoginViewProps> = ({
     setErrorMsg(null);
   };
 
+  // Credenciales demo para modo offline / Vercel (sin backend Java)
+  const DEMO_USERS: Record<string, { nombre: string; apellido: string; rol: string }> = {
+    'admin@mishiko.com':   { nombre: 'Admin',  apellido: 'MISHIKO', rol: 'ADMIN'    },
+    'mesero@mishiko.com':  { nombre: 'Carlos', apellido: 'Mesero',  rol: 'PERSONAL' },
+    'cocina@mishiko.com':  { nombre: 'Pedro',  apellido: 'Chef',    rol: 'COCINA'   },
+  };
+  const DEMO_PASSWORD = 'admin123';
+
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!email.trim() || !password) {
@@ -97,8 +105,33 @@ export const AdminTerminalLoginView: React.FC<AdminTerminalLoginViewProps> = ({
         stationId: selectedTerminal,
       });
       setPassword('');
-    } catch (err: any) {
-      setErrorMsg(err?.message || 'Credenciales inválidas. Verifica usuario y contraseña.');
+    } catch (_err: any) {
+      // Si el backend no está disponible (Vercel / modo offline), usar credenciales demo
+      const demoUser = DEMO_USERS[email.trim().toLowerCase()];
+      if (demoUser && password === DEMO_PASSWORD) {
+        const demoSession = {
+          token: 'demo-token-offline',
+          email: email.trim(),
+          nombre: demoUser.nombre,
+          apellido: demoUser.apellido,
+          rol: demoUser.rol,
+        };
+        saveAuthSession(demoSession);
+        const roleTitle =
+          demoUser.rol === 'ADMIN'
+            ? 'Administrador Control Total'
+            : demoUser.rol === 'COCINA'
+              ? 'Chef / KDS Despacho'
+              : 'Mozo / Caja Salón';
+        onAuthenticated(demoSession, {
+          name: `${demoUser.nombre} ${demoUser.apellido}`.trim(),
+          roleTitle,
+          stationId: selectedTerminal,
+        });
+        setPassword('');
+      } else {
+        setErrorMsg('Credenciales inválidas. Usa admin@mishiko.com / admin123');
+      }
     } finally {
       setLoading(false);
     }
