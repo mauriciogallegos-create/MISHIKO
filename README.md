@@ -31,6 +31,12 @@ docker compose down
 
 ---
 
+## Despliegue en Netlify
+
+Netlify publica `frontend/`, que contiene la versión estática de MISHIKO y su página de inicio. Si modificas la aplicación en `app_src/`, actualiza también la versión precompilada en `frontend/` para que los cambios se publiquen.
+
+Este despliegue no incluye el backend de Spring Boot. Para usar las funciones que requieren la API, ejecuta el proyecto con Docker o siguiendo los pasos de inicio manual.
+
 ## 🚀 Inicio Manual (Sin Docker)
 
 ### Prerequisitos
