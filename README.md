@@ -78,6 +78,14 @@ Abre directamente en el navegador:
 
 ---
 
+## Despliegue en Netlify
+
+Netlify publica directamente la carpeta `frontend/`, que ya contiene `index.html` y los archivos compilados. No necesita ejecutar Vite para servir la portada.
+
+Este despliegue solo publica el frontend. Las funciones que llaman a `/api`, como el envío de pedidos y la pantalla de cocina, siguen necesitando el backend Spring Boot.
+
+---
+
 ## 📂 Estructura del Proyecto
 
 ```
