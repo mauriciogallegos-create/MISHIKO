@@ -789,7 +789,7 @@ export const MichiHubScreen: React.FC<MichiHubScreenProps> = ({
       const rec = new SpeechRec();
       rec.lang = typeof navigator !== 'undefined' && navigator.language?.startsWith('es')
         ? navigator.language
-        : 'es-PE';
+        : 'es-ES';
       // En móviles Android/iOS, continuous: false permite cerrar limpiamente y procesar sin colgar el audio
       rec.continuous = !isMobile;
       rec.interimResults = true;
@@ -802,6 +802,7 @@ export const MichiHubScreen: React.FC<MichiHubScreenProps> = ({
       };
 
       let timer: any = null;
+      let processedText = '';
 
       rec.onresult = (event: any) => {
         // Si Michi está hablando a través del altavoz, IGNORAR lo que el micrófono escucha de su propia voz
@@ -810,37 +811,53 @@ export const MichiHubScreen: React.FC<MichiHubScreenProps> = ({
         }
 
         let currentTranscript = '';
+        let isFinalResult = false;
         for (let i = event.resultIndex; i < event.results.length; ++i) {
           currentTranscript += event.results[i][0].transcript;
+          if (event.results[i].isFinal) {
+            isFinalResult = true;
+          }
         }
 
         const text = currentTranscript.trim();
         if (text) {
           setTranscript(text);
-
           clearTimeout(timer);
-          timer = setTimeout(() => {
-            if (text.length > 2) {
-              processUserInput(text);
-              if (isMobile) {
-                try { rec.stop(); } catch (_) {}
-              }
+
+          if (isFinalResult && text.length > 1 && text !== processedText) {
+            processedText = text;
+            processUserInput(text);
+            if (isMobile) {
+              try { rec.stop(); } catch (_) {}
             }
-          }, 1200);
+          } else {
+            timer = setTimeout(() => {
+              if (text.length > 1 && text !== processedText) {
+                processedText = text;
+                processUserInput(text);
+                if (isMobile) {
+                  try { rec.stop(); } catch (_) {}
+                }
+              }
+            }, 1200);
+          }
         }
       };
 
       rec.onerror = (e: any) => {
         console.warn('SpeechRecognition error:', e.error);
-        if (e.error === 'not-allowed' || e.error === 'service-not-allowed') {
-          // En móviles donde Google Speech no está soportado (Huawei/Honor/iOS webview) o fue bloqueado,
-          // cambiamos limpiamente al modo dictado por teclado del celular sin mostrar errores
+        clearTimeout(timer);
+        if (
+          e.error === 'not-allowed' ||
+          e.error === 'service-not-allowed' ||
+          e.error === 'audio-capture' ||
+          e.error === 'network'
+        ) {
+          // Si el navegador/dispositivo bloquea el micro o no soporta Google Speech (ej. Edge/Firefox/Huawei/Brave),
+          // cambiamos al modo dictado por teclado sin bloquear al usuario
           setMicNotice('KEYBOARD_DICTATION');
           setShowKeyboardInput(true);
           setTimeout(() => textInputRef.current?.focus(), 150);
-        } else if (e.error === 'network') {
-          setMicNotice('Error de conexión de voz. Puedes usar el teclado para dictar o escribir.');
-          setShowKeyboardInput(true);
         } else if (e.error === 'no-speech') {
           // No se detectó habla, cerramos sin mostrar alerta de error
         }
