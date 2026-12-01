@@ -105,6 +105,7 @@ export const MichiHubScreen: React.FC<MichiHubScreenProps> = ({
   const [isJumping, setIsJumping] = useState(false);
   const [activeRec, setActiveRec] = useState<any>(null);
   const activeRecRef = useRef<any>(null);
+  const textInputRef = useRef<HTMLInputElement>(null);
   const speechTimerRef = useRef<number | null>(null);
   const speakFallbackTimerRef = useRef<number | null>(null);
   const audioCtxRef = useRef<AudioContext | null>(null);
@@ -851,30 +852,34 @@ export const MichiHubScreen: React.FC<MichiHubScreenProps> = ({
     }
   };
 
-  // Control del micrófono continuo (Permite hablar seguido sin que se corte e interrumpe a Michi)
+  // Control del micrófono continuo (Compatible con móviles, navegadores externos y desktop)
   const startListening = () => {
     stopSpeaking(); // Interrupción inmediata (Barge-in): si Michi estaba hablando, se calla
     setMicStatusMessage(null);
 
+    const isMobile =
+      typeof navigator !== 'undefined' &&
+      /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent);
     const SpeechRec =
       (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
 
     if (!SpeechRec) {
       setMicStatusMessage(
-        'Este navegador no soporta dictado por voz (Web Speech API). Usa el chat escrito aquí abajo o abre la app en Google Chrome.'
+        'Este navegador no soporta dictado directo. Toca "Dictar" abajo y usa el micrófono 🎙️ de tu teclado (o Win + H en Windows).'
       );
       setShowKeyboardInput(true);
+      setTimeout(() => textInputRef.current?.focus(), 150);
       return;
     }
 
     try {
       if (activeRecRef.current) {
         (activeRecRef.current as any).__manualStop = true;
-        try { activeRecRef.current.stop(); } catch (_) {}
+        try { activeRecRef.current.abort(); } catch (_) {}
       }
       if (activeRec) {
         (activeRec as any).__manualStop = true;
-        try { activeRec.stop(); } catch (_) {}
+        try { activeRec.abort(); } catch (_) {}
       }
       if (speechTimerRef.current) {
         clearTimeout(speechTimerRef.current);
@@ -882,13 +887,19 @@ export const MichiHubScreen: React.FC<MichiHubScreenProps> = ({
       }
 
       const rec = new SpeechRec();
-      rec.lang = 'es-PE';
-      rec.continuous = true; // Micrófono continuo para hablar con tranquilidad
+      rec.lang =
+        typeof navigator !== 'undefined' && navigator.language?.startsWith('es')
+          ? navigator.language
+          : 'es-ES';
+      // En móviles Android/iOS, continuous: false es obligatorio para evitar que se corte al instante
+      rec.continuous = !isMobile;
       rec.interimResults = true;
+      rec.maxAlternatives = 1;
 
       let startedAt = 0;
       let receivedResult = false;
       let hadExplicitError = false;
+      let processedText = '';
 
       rec.onstart = () => {
         startedAt = Date.now();
@@ -921,14 +932,22 @@ export const MichiHubScreen: React.FC<MichiHubScreenProps> = ({
             clearTimeout(speechTimerRef.current);
           }
 
-          if (hasFinal && text.length > 2) {
+          if (hasFinal && text.length > 1 && text !== processedText) {
+            processedText = text;
             processUserInput(text);
+            if (isMobile) {
+              try { rec.stop(); } catch (_) {}
+            }
           } else {
             speechTimerRef.current = window.setTimeout(() => {
-              if (text.length > 2) {
+              if (text.length > 1 && text !== processedText) {
+                processedText = text;
                 processUserInput(text);
+                if (isMobile) {
+                  try { rec.stop(); } catch (_) {}
+                }
               }
-            }, 1300);
+            }, 1200);
           }
         }
       };
@@ -944,22 +963,23 @@ export const MichiHubScreen: React.FC<MichiHubScreenProps> = ({
 
         if (err === 'not-allowed' || err === 'service-not-allowed') {
           setMicStatusMessage(
-            'El navegador bloqueó el micrófono o el servicio de voz. Revisa los permisos del sitio o escribe tu pedido abajo.'
+            'Tu navegador bloqueó el micrófono directo. Toca el candado 🔒 arriba para permitirlo, o presiona "Dictar" y usa el micrófono 🎙️ de tu teclado.'
           );
         } else if (err === 'audio-capture') {
           setMicStatusMessage(
-            'No se detectó un micrófono disponible en tu equipo. Puedes conversar con Michi escribiendo abajo.'
+            'No se detectó micrófono disponible. Presiona "Dictar" para usar el teclado o escribe tu pedido abajo.'
           );
         } else if (err === 'network') {
           setMicStatusMessage(
-            'El dictado por voz en la nube fue rechazado o no está disponible en este navegador (común en Chromium/Vivaldi en Linux). Usa el chat escrito abajo o Google Chrome.'
+            'El servicio de voz en la nube no está disponible en este navegador (común en Edge/Brave/Huawei). Presiona "Dictar" y usa el micrófono 🎙️ de tu teclado (o Win + H en Windows).'
           );
         } else {
           setMicStatusMessage(
-            `No se pudo activar el dictado por voz (${err}). Puedes escribir tu pedido directamente abajo.`
+            `No se pudo activar el dictado directo (${err}). Presiona "Dictar" para usar el micrófono de tu teclado o escribe abajo.`
           );
         }
         setShowKeyboardInput(true);
+        setTimeout(() => textInputRef.current?.focus(), 150);
       };
 
       rec.onend = () => {
@@ -970,10 +990,10 @@ export const MichiHubScreen: React.FC<MichiHubScreenProps> = ({
           !hadExplicitError &&
           !receivedResult &&
           startedAt > 0 &&
-          Date.now() - startedAt < 1500
+          Date.now() - startedAt < 1200
         ) {
           setMicStatusMessage(
-            'El reconocimiento de voz del navegador se detuvo al instante (en Vivaldi o navegadores Linux sin servicio de voz de Google). Usa el chat escrito abajo para pedir o conversar.'
+            'El navegador cerró el micrófono directo al instante. Presiona "Dictar" y usa el micrófono 🎙️ de tu teclado (o Win + H en PC) para hablarle a Michi.'
           );
           setShowKeyboardInput(true);
         }
@@ -986,9 +1006,10 @@ export const MichiHubScreen: React.FC<MichiHubScreenProps> = ({
       setIsListening(false);
       activeRecRef.current = null;
       setMicStatusMessage(
-        'No se pudo iniciar el micrófono. Verifica permisos o usa el chat escrito abajo.'
+        'No se pudo iniciar el micrófono directo. Presiona "Dictar" y usa el micrófono 🎙️ de tu teclado.'
       );
       setShowKeyboardInput(true);
+      setTimeout(() => textInputRef.current?.focus(), 150);
     }
   };
 
@@ -1275,29 +1296,47 @@ export const MichiHubScreen: React.FC<MichiHubScreenProps> = ({
                 </span>
               </button>
 
-              {/* Botón Principal de Micrófono para Hablar Continuo */}
+              {/* Botón Principal de Micrófono + Dictado por Teclado */}
               <div className="pt-2 max-w-sm mx-auto space-y-3">
-                <button
-                  type="button"
-                  onClick={toggleListening}
-                  className={`w-full inline-flex items-center justify-center gap-3 px-6 py-4 rounded-full text-sm font-semibold text-white transition-colors min-h-[52px] ${
-                    isListening
-                      ? 'bg-red-600 hover:bg-red-700'
-                      : 'bg-[#9E3304] hover:bg-[#822802]'
-                  }`}
-                >
-                  {isListening ? (
-                    <>
-                      <MicOff className="w-5 h-5" aria-hidden="true" />
-                      <span>🔴 Escuchando en vivo... (Toca para pausar)</span>
-                    </>
-                  ) : (
-                    <>
-                      <Mic className="w-5 h-5" />
-                      <span>🎙️ Hablar con {config.name}</span>
-                    </>
-                  )}
-                </button>
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    onClick={toggleListening}
+                    className={`flex-1 inline-flex items-center justify-center gap-2 px-4 py-3.5 rounded-full text-xs sm:text-sm font-semibold text-white transition-colors min-h-[50px] ${
+                      isListening
+                        ? 'bg-red-600 hover:bg-red-700'
+                        : 'bg-[#9E3304] hover:bg-[#822802]'
+                    }`}
+                  >
+                    {isListening ? (
+                      <>
+                        <MicOff className="w-4 h-4" aria-hidden="true" />
+                        <span>🔴 Escuchando... (Toca para pausar)</span>
+                      </>
+                    ) : (
+                      <>
+                        <Mic className="w-4 h-4" />
+                        <span>🎙️ Hablar con {config.name}</span>
+                      </>
+                    )}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowKeyboardInput(true);
+                      setMicStatusMessage(
+                        'Toca el micrófono 🎙️ del teclado de tu celular (o presiona Win + H en Windows) para dictar tu pedido.'
+                      );
+                      setTimeout(() => textInputRef.current?.focus(), 100);
+                    }}
+                    className="px-4 py-3.5 rounded-full border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-800 text-stone-700 dark:text-stone-200 hover:bg-stone-50 dark:hover:bg-stone-700 text-xs font-semibold transition-colors flex items-center justify-center gap-1.5 shrink-0 min-h-[50px]"
+                    title="Dictar con el micrófono del teclado"
+                  >
+                    <Keyboard className="w-4 h-4 text-[#9E3304] dark:text-amber-400" />
+                    <span>Dictar</span>
+                  </button>
+                </div>
 
                 {isListening && (
                   <div className="text-xs font-mono font-bold text-red-600 dark:text-red-400">
@@ -1459,6 +1498,7 @@ export const MichiHubScreen: React.FC<MichiHubScreenProps> = ({
                   className="flex items-center gap-2 pt-1"
                 >
                   <input
+                    ref={textInputRef}
                     type="text"
                     value={chatInput}
                     onChange={(e) => setChatInput(e.target.value)}

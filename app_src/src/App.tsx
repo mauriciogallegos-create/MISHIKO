@@ -9,6 +9,7 @@ import {
   QrCode,
   ReceiptText,
   Store,
+  User,
   Utensils,
 } from 'lucide-react';
 import { YapePaymentScreen } from './components/YapePaymentScreen';
@@ -16,6 +17,7 @@ import { DinerMenuScreen } from './components/DinerMenuScreen';
 import { DinerOrderScreen } from './components/DinerOrderScreen';
 import { MichiHubScreen } from './components/MichiHubScreen';
 import { ThemeSelector } from './components/ThemeSelector';
+import { DinerAccountModal } from './components/DinerAccountModal';
 import {
   BackendMenuResponse,
   BackendMesaResponse,
@@ -38,6 +40,7 @@ import {
   BackendPedido,
   CartItem,
   CuentaMesaBackend,
+  DinerAccount,
   DinerTab,
   DiningTable,
   Dish,
@@ -233,6 +236,25 @@ function MainApp() {
     stationId: 'TER-04',
   });
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [dinerUser, setDinerUser] = useState<DinerAccount | null>(() => {
+    try {
+      const saved = localStorage.getItem('mishiko_diner_user');
+      return saved ? JSON.parse(saved) : null;
+    } catch {
+      return null;
+    }
+  });
+  const [isAccountModalOpen, setIsAccountModalOpen] = useState(false);
+
+  const handleDinerLogin = (acc: DinerAccount) => {
+    setDinerUser(acc);
+    showToast(`¡Bienvenido, ${acc.name.split(' ')[0]}! Tienes ${acc.points} Puntos Mishiko.`);
+  };
+
+  const handleDinerLogout = () => {
+    setDinerUser(null);
+    showToast('Has cerrado sesión como comensal.');
+  };
   const [isFullscreen, setIsFullscreen] = useState(false);
 
   const cartCount = useMemo(
@@ -1151,6 +1173,23 @@ function MainApp() {
                 )}
                 <button
                   type="button"
+                  onClick={() => setIsAccountModalOpen(true)}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold min-h-[36px] whitespace-nowrap shrink-0 border transition-colors ${
+                    dinerUser
+                      ? 'bg-amber-50 dark:bg-amber-950/40 text-amber-900 dark:text-amber-200 border-amber-300 dark:border-amber-700/50'
+                      : 'bg-white dark:bg-[#272729] border-black/[0.08] dark:border-white/[0.12] text-[#1D1D1F] dark:text-white'
+                  }`}
+                  title={dinerUser ? `Cuenta: ${dinerUser.name}` : 'Crear cuenta o Iniciar sesión'}
+                >
+                  <User className="w-3.5 h-3.5 text-[#9E3304] dark:text-amber-400" aria-hidden="true" />
+                  {dinerUser ? (
+                    <span className="max-w-[110px] truncate">{dinerUser.name.split(' ')[0]} · {dinerUser.points} pts</span>
+                  ) : (
+                    <span>Crear Cuenta</span>
+                  )}
+                </button>
+                <button
+                  type="button"
                   onClick={() => openMichiTab('voz')}
                   className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-[#9E3304] hover:bg-[#822802] text-white text-xs sm:text-sm font-normal min-h-[36px] whitespace-nowrap shrink-0 transition-colors"
                 >
@@ -1505,6 +1544,16 @@ function MainApp() {
           </div>
         </div>
       )}
+
+      {/* Modal de Cuenta de Comensal */}
+      <DinerAccountModal
+        isOpen={isAccountModalOpen}
+        onClose={() => setIsAccountModalOpen(false)}
+        currentUser={dinerUser}
+        onLogin={handleDinerLogin}
+        onLogout={handleDinerLogout}
+        tableNumber={activeTableNumber}
+      />
 
       {/* Non-blocking Live Toast Feedback con Branding MISHIKO */}
       {toastMessage && (
