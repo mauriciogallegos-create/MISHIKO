@@ -1,6 +1,7 @@
 import React, { Suspense, lazy, useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Banknote,
+  Bell,
   ChefHat,
   KeyRound,
   Maximize2,
@@ -369,9 +370,19 @@ function MainApp() {
   const showToast = useCallback((msg: string) => {
     playToastSound();
     setToastMessage(msg);
+    setAlerts((prev) => [
+      {
+        id: `al-${Date.now()}`,
+        title: 'Notificación MISHIKO',
+        detail: msg,
+        time: 'Ahora',
+        unread: true,
+      },
+      ...prev.slice(0, 14),
+    ]);
     window.setTimeout(() => {
       setToastMessage((current) => (current === msg ? null : current));
-    }, 3800);
+    }, 4200);
   }, []);
 
   const syncMenuAndTables = useCallback(async () => {
@@ -1173,6 +1184,20 @@ function MainApp() {
                 )}
                 <button
                   type="button"
+                  onClick={() => setDinerTab('pedido')}
+                  className="relative inline-flex items-center justify-center w-9 h-9 rounded-full bg-white dark:bg-[#272729] border border-black/[0.08] dark:border-white/[0.12] text-[#1D1D1F] dark:text-white shrink-0"
+                  title="Ver notificaciones y estado de pedido"
+                  aria-label="Notificaciones"
+                >
+                  <Bell className="w-4 h-4 text-[#9E3304] dark:text-amber-400" aria-hidden="true" />
+                  {unreadAlertsCount > 0 && (
+                    <span className="absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full bg-[#9E3304] text-white text-[10px] font-bold flex items-center justify-center tabular-nums">
+                      {unreadAlertsCount}
+                    </span>
+                  )}
+                </button>
+                <button
+                  type="button"
                   onClick={() => setIsAccountModalOpen(true)}
                   className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold min-h-[36px] whitespace-nowrap shrink-0 border transition-colors ${
                     dinerUser
@@ -1562,7 +1587,7 @@ function MainApp() {
         <div
           role="status"
           aria-live="polite"
-          className="fixed top-[7rem] right-4 z-50 flex items-start gap-3 p-3.5 pr-5 rounded-[18px] bg-[#1D1D1F]/92 text-white border border-white/[0.14] apple-frosted max-w-sm"
+          className="fixed bottom-20 left-4 right-4 sm:bottom-auto sm:top-[7rem] sm:left-auto sm:right-4 z-50 flex items-start gap-3 p-3.5 pr-5 rounded-[18px] bg-[#1D1D1F]/95 text-white border border-amber-500/40 shadow-2xl apple-frosted sm:max-w-sm"
         >
           <div className="w-8 h-8 rounded-[10px] bg-[#9E3304]/25 border border-[#9E3304]/40 flex items-center justify-center shrink-0">
             <img src="./assets/logo.png" alt="MISHIKO" className="w-5 h-5 object-contain" />
