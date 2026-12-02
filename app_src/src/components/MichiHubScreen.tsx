@@ -23,6 +23,12 @@ import {
 } from 'lucide-react';
 import { MICHI_GESTURES } from '../data/mishikoSeed';
 import {
+  getWhisperTranscriber,
+  pickBestAudioMimeType,
+  requestMicrophoneStream,
+  transcribeAudioBlob,
+} from '../services/universalVoice';
+import {
   Dish,
   DishModifier,
   FurColor,
@@ -106,6 +112,11 @@ export const MichiHubScreen: React.FC<MichiHubScreenProps> = ({
   const [activeRec, setActiveRec] = useState<any>(null);
   const activeRecRef = useRef<any>(null);
   const textInputRef = useRef<HTMLInputElement>(null);
+  const [voiceMode, setVoiceMode] = useState<'webspeech' | 'recorder' | 'transcribing'>('webspeech');
+  const [whisperProgress, setWhisperProgress] = useState<number | null>(null);
+  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const mediaStreamRef = useRef<MediaStream | null>(null);
+  const audioChunksRef = useRef<Blob[]>([]);
   const speechTimerRef = useRef<number | null>(null);
   const speakFallbackTimerRef = useRef<number | null>(null);
   const audioCtxRef = useRef<AudioContext | null>(null);
@@ -852,10 +863,114 @@ export const MichiHubScreen: React.FC<MichiHubScreenProps> = ({
     }
   };
 
-  // Control del micrófono continuo (Compatible con móviles, navegadores externos y desktop)
-  const startListening = () => {
-    stopSpeaking(); // Interrupción inmediata (Barge-in): si Michi estaba hablando, se calla
+  const stopMediaStream = () => {
+    if (mediaStreamRef.current) {
+      mediaStreamRef.current.getTracks().forEach((t) => {
+        try { t.stop(); } catch (_) {}
+      });
+      mediaStreamRef.current = null;
+    }
+  };
+
+  const startUniversalRecorder = (stream: MediaStream) => {
+    try {
+      mediaStreamRef.current = stream;
+      audioChunksRef.current = [];
+      const mimeType = pickBestAudioMimeType();
+      const recorder = mimeType
+        ? new MediaRecorder(stream, { mimeType })
+        : new MediaRecorder(stream);
+
+      // Pre-cargar modelo de voz Whisper en segundo plano mientras el usuario habla
+      getWhisperTranscriber((pct) => setWhisperProgress(pct)).catch(() => {});
+
+      recorder.ondataavailable = (ev) => {
+        if (ev.data && ev.data.size > 0) {
+          audioChunksRef.current.push(ev.data);
+        }
+      };
+
+      recorder.onstop = async () => {
+        stopMediaStream();
+        const chunks = audioChunksRef.current;
+        audioChunksRef.current = [];
+        if (chunks.length === 0) {
+          setIsListening(false);
+          setVoiceMode('webspeech');
+          return;
+        }
+
+        const blob = new Blob(chunks, { type: recorder.mimeType || 'audio/webm' });
+        setIsListening(false);
+        setVoiceMode('transcribing');
+        setMicStatusMessage('Procesando tu voz...');
+
+        try {
+          const text = await transcribeAudioBlob(blob, (pct) => setWhisperProgress(pct));
+          setWhisperProgress(null);
+          setVoiceMode('webspeech');
+          if (text && text.length > 1) {
+            setMicStatusMessage(null);
+            setTranscript(text);
+            processUserInput(text);
+          } else {
+            setMicStatusMessage('No alcancé a escuchar bien. Toca "Hablar con Michi" e inténtalo de nuevo.');
+          }
+        } catch (err) {
+          console.error('Whisper error:', err);
+          setWhisperProgress(null);
+          setVoiceMode('webspeech');
+          setMicStatusMessage(
+            'No se pudo procesar el audio en este momento. Inténtalo de nuevo o usa el campo de texto abajo.'
+          );
+        }
+      };
+
+      recorder.start(250);
+      mediaRecorderRef.current = recorder;
+      setVoiceMode('recorder');
+      setIsListening(true);
+      setSecondsListening(0);
+      setMicStatusMessage('🎙️ Micrófono activo. Habla ahora y vuelve a tocar el botón rojo cuando termines.');
+    } catch (err) {
+      console.error('MediaRecorder fallback failed:', err);
+      stopMediaStream();
+      setIsListening(false);
+      setVoiceMode('webspeech');
+      setMicStatusMessage('No se pudo grabar audio en este dispositivo.');
+    }
+  };
+
+  // Control del micrófono universal (Pide permiso real de micro en cualquier celular/laptop + fallback Whisper)
+  const startListening = async () => {
+    if (voiceMode === 'transcribing') return;
+    stopSpeaking(); // Interrupción inmediata (Barge-in)
     setMicStatusMessage(null);
+
+    // 1. Solicitar permiso REAL de micrófono al dispositivo (funciona en TODOS los celulares y laptops)
+    let stream: MediaStream;
+    try {
+      stream = await requestMicrophoneStream();
+      mediaStreamRef.current = stream;
+    } catch (err: any) {
+      const ua = typeof navigator !== 'undefined' ? navigator.userAgent : '';
+      const isInAppWebView = /FBAN|FBAV|Instagram|WhatsApp|Line|MicroMessenger|\bwv\b/i.test(ua);
+      if (isInAppWebView) {
+        setMicStatusMessage(
+          'Abriste el enlace dentro de WhatsApp/App que bloquea el micrófono. Toca los 3 puntos (⋮) arriba -> "Abrir en Chrome/Navegador" para poder hablar.'
+        );
+      } else if (err?.name === 'NotAllowedError' || err?.name === 'PermissionDeniedError') {
+        setMicStatusMessage(
+          'Permiso de micrófono denegado. Toca el candado 🔒 o ajustes arriba del link -> Permisos -> Micrófono: Permitir, y vuelve a tocar el botón.'
+        );
+      } else if (err?.name === 'NotFoundError' || err?.message === 'MIC_UNSUPPORTED') {
+        setMicStatusMessage('No se detectó un micrófono conectado en este dispositivo.');
+      } else {
+        setMicStatusMessage('No se pudo acceder al micrófono. Revisa los permisos del navegador.');
+      }
+      setIsListening(false);
+      return;
+    }
 
     const isMobile =
       typeof navigator !== 'undefined' &&
@@ -863,15 +978,13 @@ export const MichiHubScreen: React.FC<MichiHubScreenProps> = ({
     const SpeechRec =
       (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
 
+    // 2. Si el navegador no tiene Web Speech API (Firefox, Huawei sin Google, etc.), usar grabador + Whisper directo
     if (!SpeechRec) {
-      setMicStatusMessage(
-        'Este navegador no soporta dictado directo. Toca "Dictar" abajo y usa el micrófono 🎙️ de tu teclado (o Win + H en Windows).'
-      );
-      setShowKeyboardInput(true);
-      setTimeout(() => textInputRef.current?.focus(), 150);
+      startUniversalRecorder(stream);
       return;
     }
 
+    // 3. Intentar Web Speech API primero; si falla (Huawei/Edge/Brave/Vivaldi), cambiar automáticamente al grabador Whisper
     try {
       if (activeRecRef.current) {
         (activeRecRef.current as any).__manualStop = true;
@@ -891,18 +1004,18 @@ export const MichiHubScreen: React.FC<MichiHubScreenProps> = ({
         typeof navigator !== 'undefined' && navigator.language?.startsWith('es')
           ? navigator.language
           : 'es-ES';
-      // En móviles Android/iOS, continuous: false es obligatorio para evitar que se corte al instante
       rec.continuous = !isMobile;
       rec.interimResults = true;
       rec.maxAlternatives = 1;
 
       let startedAt = 0;
       let receivedResult = false;
-      let hadExplicitError = false;
+      let switchedToRecorder = false;
       let processedText = '';
 
       rec.onstart = () => {
         startedAt = Date.now();
+        setVoiceMode('webspeech');
         setIsListening(true);
         setSecondsListening(0);
         setMicStatusMessage(null);
@@ -910,7 +1023,10 @@ export const MichiHubScreen: React.FC<MichiHubScreenProps> = ({
 
       rec.onresult = (event: any) => {
         receivedResult = true;
-        // Ignorar solo si el sintetizador del navegador está hablando activamente por altavoz
+        // Ya funciona Web Speech: liberamos el stream auxiliar si aún estaba abierto
+        if (mediaStreamRef.current) {
+          stopMediaStream();
+        }
         if (isSpeakingRef.current && window.speechSynthesis?.speaking) {
           return;
         }
@@ -957,86 +1073,45 @@ export const MichiHubScreen: React.FC<MichiHubScreenProps> = ({
         if (err === 'no-speech' || err === 'aborted') {
           return;
         }
-        hadExplicitError = true;
+        // Fallback automático a grabador universal + Whisper cuando Web Speech falla (ej. Huawei/Edge/Brave)
+        if (!switchedToRecorder && mediaStreamRef.current) {
+          switchedToRecorder = true;
+          activeRecRef.current = null;
+          startUniversalRecorder(mediaStreamRef.current);
+          return;
+        }
+        stopMediaStream();
         setIsListening(false);
         activeRecRef.current = null;
-
-        if (err === 'not-allowed' || err === 'service-not-allowed') {
-          const ua = typeof navigator !== 'undefined' ? navigator.userAgent : '';
-          const isInAppWebView = /FBAN|FBAV|Instagram|WhatsApp|Line|MicroMessenger|\bwv\b/i.test(ua);
-          if (isInAppWebView) {
-            setMicStatusMessage(
-              'Abriste el enlace dentro de una app (como WhatsApp) que bloquea el micrófono. Toca los 3 puntos (⋮) arriba -> "Abrir en Chrome/Navegador", o usa el campo abajo con el micrófono 🎙️ de tu teclado.'
-            );
-          } else if (typeof navigator !== 'undefined' && navigator.permissions?.query) {
-            navigator.permissions
-              .query({ name: 'microphone' as PermissionName })
-              .then((res) => {
-                if (res.state === 'denied') {
-                  setMicStatusMessage(
-                    'El navegador tiene el micrófono bloqueado para este sitio. Toca el candado 🔒 o ajustes arriba -> Permisos -> Micrófono: Permitir, o usa el micrófono 🎙️ de tu teclado abajo.'
-                  );
-                } else {
-                  setMicStatusMessage(
-                    'Este celular o navegador no cuenta con el servicio de voz directa de Google (común en Huawei/Edge/Brave). ¡Usa el campo de abajo y toca el micrófono 🎙️ de tu teclado para hablarle a Michi!'
-                  );
-                }
-              })
-              .catch(() => {
-                setMicStatusMessage(
-                  'No se pudo activar el micrófono directo en este dispositivo. Toca abajo y usa el micrófono 🎙️ de tu teclado para hablarle a Michi.'
-                );
-              });
-          } else {
-            setMicStatusMessage(
-              'Tu navegador bloqueó el micrófono directo. Toca el candado 🔒 arriba para permitirlo, o presiona "Dictar" y usa el micrófono 🎙️ de tu teclado.'
-            );
-          }
-        } else if (err === 'audio-capture') {
-          setMicStatusMessage(
-            'No se detectó micrófono disponible. Presiona "Dictar" para usar el teclado o escribe tu pedido abajo.'
-          );
-        } else if (err === 'network') {
-          setMicStatusMessage(
-            'El servicio de voz en la nube no está disponible en este navegador (común en Edge/Brave/Huawei). Presiona "Dictar" y usa el micrófono 🎙️ de tu teclado (o Win + H en Windows).'
-          );
-        } else {
-          setMicStatusMessage(
-            `No se pudo activar el dictado directo (${err}). Presiona "Dictar" para usar el micrófono de tu teclado o escribe abajo.`
-          );
-        }
-        setShowKeyboardInput(true);
-        setTimeout(() => textInputRef.current?.focus(), 150);
       };
 
       rec.onend = () => {
-        setIsListening(false);
+        if (switchedToRecorder) return;
         activeRecRef.current = null;
         if (
           !(rec as any).__manualStop &&
-          !hadExplicitError &&
           !receivedResult &&
           startedAt > 0 &&
-          Date.now() - startedAt < 1200
+          Date.now() - startedAt < 1200 &&
+          mediaStreamRef.current
         ) {
-          setMicStatusMessage(
-            'El navegador cerró el micrófono directo al instante. Presiona "Dictar" y usa el micrófono 🎙️ de tu teclado (o Win + H en PC) para hablarle a Michi.'
-          );
-          setShowKeyboardInput(true);
+          switchedToRecorder = true;
+          startUniversalRecorder(mediaStreamRef.current);
+          return;
         }
+        stopMediaStream();
+        setIsListening(false);
       };
 
       rec.start();
       setActiveRec(rec);
       activeRecRef.current = rec;
     } catch {
-      setIsListening(false);
-      activeRecRef.current = null;
-      setMicStatusMessage(
-        'No se pudo iniciar el micrófono directo. Presiona "Dictar" y usa el micrófono 🎙️ de tu teclado.'
-      );
-      setShowKeyboardInput(true);
-      setTimeout(() => textInputRef.current?.focus(), 150);
+      if (mediaStreamRef.current) {
+        startUniversalRecorder(mediaStreamRef.current);
+      } else {
+        setIsListening(false);
+      }
     }
   };
 
@@ -1045,6 +1120,14 @@ export const MichiHubScreen: React.FC<MichiHubScreenProps> = ({
       clearTimeout(speechTimerRef.current);
       speechTimerRef.current = null;
     }
+    if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
+      try {
+        mediaRecorderRef.current.stop();
+      } catch (_) {}
+      mediaRecorderRef.current = null;
+      return;
+    }
+    stopMediaStream();
     if (activeRecRef.current) {
       (activeRecRef.current as any).__manualStop = true;
       try { activeRecRef.current.stop(); } catch (_) {}
@@ -1329,16 +1412,32 @@ export const MichiHubScreen: React.FC<MichiHubScreenProps> = ({
                   <button
                     type="button"
                     onClick={toggleListening}
-                    className={`flex-1 inline-flex items-center justify-center gap-2 px-4 py-3.5 rounded-full text-xs sm:text-sm font-semibold text-white transition-colors min-h-[50px] ${
+                    disabled={voiceMode === 'transcribing'}
+                    className={`flex-1 inline-flex items-center justify-center gap-2 px-4 py-3.5 rounded-full text-xs sm:text-sm font-semibold text-white transition-colors min-h-[50px] disabled:opacity-75 ${
                       isListening
                         ? 'bg-red-600 hover:bg-red-700'
-                        : 'bg-[#9E3304] hover:bg-[#822802]'
+                        : voiceMode === 'transcribing'
+                          ? 'bg-amber-600'
+                          : 'bg-[#9E3304] hover:bg-[#822802]'
                     }`}
                   >
-                    {isListening ? (
+                    {voiceMode === 'transcribing' ? (
+                      <>
+                        <Sparkles className="w-4 h-4 animate-spin" aria-hidden="true" />
+                        <span>
+                          {whisperProgress !== null && whisperProgress < 100
+                            ? `Cargando motor de voz (${whisperProgress}%)...`
+                            : '⏳ Procesando tu voz...'}
+                        </span>
+                      </>
+                    ) : isListening ? (
                       <>
                         <MicOff className="w-4 h-4" aria-hidden="true" />
-                        <span>🔴 Escuchando... (Toca para pausar)</span>
+                        <span>
+                          {voiceMode === 'recorder'
+                            ? '🔴 Grabando voz... (Toca para enviar)'
+                            : '🔴 Escuchando... (Toca para pausar)'}
+                        </span>
                       </>
                     ) : (
                       <>
