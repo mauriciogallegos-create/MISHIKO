@@ -933,26 +933,11 @@ export const MichiHubScreen: React.FC<MichiHubScreenProps> = ({
       setIsListening(true);
       setSecondsListening(0);
       setMicStatusMessage('🎙️ Micrófono activo. Habla ahora y vuelve a tocar el botón rojo cuando termines.');
-    } catch (err) {
+    } catch (err: any) {
       console.error('MediaRecorder fallback failed:', err);
       stopMediaStream();
       setIsListening(false);
       setVoiceMode('webspeech');
-      setMicStatusMessage('No se pudo grabar audio en este dispositivo.');
-    }
-  };
-
-  // Control del micrófono universal (Pide permiso real de micro en cualquier celular/laptop + fallback Whisper)
-  const startListening = async () => {
-    if (voiceMode === 'transcribing') return;
-    stopSpeaking(); // Interrupción inmediata (Barge-in)
-    setMicStatusMessage(null);
-
-    // 1. Solicitar permiso REAL de micrófono al dispositivo (funciona en TODOS los celulares y laptops)
-    let stream: MediaStream;
-    try {
-      stream = await requestMicrophoneStream();
-    } catch (err: any) {
       const ua = typeof navigator !== 'undefined' ? navigator.userAgent : '';
       const isInAppWebView = /FBAN|FBAV|Instagram|WhatsApp|Line|MicroMessenger|\bwv\b/i.test(ua);
       if (isInAppWebView) {
@@ -966,11 +951,18 @@ export const MichiHubScreen: React.FC<MichiHubScreenProps> = ({
       } else if (err?.name === 'NotFoundError' || err?.message === 'MIC_UNSUPPORTED') {
         setMicStatusMessage('No se detectó un micrófono conectado en este dispositivo.');
       } else {
-        setMicStatusMessage('No se pudo acceder al micrófono. Revisa los permisos del navegador.');
+        setMicStatusMessage(
+          'Otro programa está usando el micrófono o el navegador no lo permitió. Cierra otras apps que usen micro e inténtalo de nuevo.'
+        );
       }
-      setIsListening(false);
-      return;
     }
+  };
+
+  // Control del micrófono universal (Nunca abre 2 streams al mismo tiempo)
+  const startListening = async () => {
+    if (voiceMode === 'transcribing') return;
+    stopSpeaking(); // Interrupción inmediata (Barge-in)
+    setMicStatusMessage(null);
 
     const isMobile =
       typeof navigator !== 'undefined' &&
@@ -978,18 +970,13 @@ export const MichiHubScreen: React.FC<MichiHubScreenProps> = ({
     const SpeechRec =
       (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
 
-    // 2. Si el navegador no tiene Web Speech API (Firefox, Huawei sin Google, etc.), usar grabador + Whisper directo
+    // 1. Si el navegador no tiene Web Speech API (Firefox, Huawei sin Google, etc.), usar grabador + Whisper directo
     if (!SpeechRec) {
-      await startUniversalRecorder(stream);
+      await startUniversalRecorder();
       return;
     }
 
-    // Liberar el stream temporal antes de iniciar Web Speech para que no choque el hardware de audio en Android
-    stream.getTracks().forEach((t) => {
-      try { t.stop(); } catch (_) {}
-    });
-
-    // 3. Intentar Web Speech API primero; si falla (Huawei/Edge/Brave/Vivaldi), cambiar automáticamente al grabador Whisper
+    // 2. Intentar Web Speech API primero sin ocupar getUserMedia; si falla, esperar 150ms y cambiar al grabador Whisper
     try {
       if (activeRecRef.current) {
         (activeRecRef.current as any).__manualStop = true;
@@ -1082,7 +1069,7 @@ export const MichiHubScreen: React.FC<MichiHubScreenProps> = ({
         if (!switchedToRecorder) {
           switchedToRecorder = true;
           activeRecRef.current = null;
-          startUniversalRecorder();
+          setTimeout(() => { startUniversalRecorder(); }, 180);
           return;
         }
         stopMediaStream();
@@ -1099,7 +1086,7 @@ export const MichiHubScreen: React.FC<MichiHubScreenProps> = ({
           (startedAt === 0 || Date.now() - startedAt < 1500)
         ) {
           switchedToRecorder = true;
-          startUniversalRecorder();
+          setTimeout(() => { startUniversalRecorder(); }, 180);
           return;
         }
         stopMediaStream();
