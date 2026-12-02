@@ -32,6 +32,9 @@ export async function getWhisperTranscriber(onProgress?: (pct: number) => void) 
     transcriberPromise = (async () => {
       const { pipeline, env } = await import('@huggingface/transformers');
       env.allowLocalModels = false;
+      if (env.backends?.onnx?.wasm) {
+        env.backends.onnx.wasm.numThreads = 1;
+      }
       return pipeline('automatic-speech-recognition', 'Xenova/whisper-tiny', {
         dtype: 'q8',
         progress_callback: (p: any) => {

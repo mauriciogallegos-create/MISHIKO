@@ -872,8 +872,9 @@ export const MichiHubScreen: React.FC<MichiHubScreenProps> = ({
     }
   };
 
-  const startUniversalRecorder = (stream: MediaStream) => {
+  const startUniversalRecorder = async (existingStream?: MediaStream) => {
     try {
+      const stream = existingStream || (await requestMicrophoneStream());
       mediaStreamRef.current = stream;
       audioChunksRef.current = [];
       const mimeType = pickBestAudioMimeType();
@@ -951,7 +952,6 @@ export const MichiHubScreen: React.FC<MichiHubScreenProps> = ({
     let stream: MediaStream;
     try {
       stream = await requestMicrophoneStream();
-      mediaStreamRef.current = stream;
     } catch (err: any) {
       const ua = typeof navigator !== 'undefined' ? navigator.userAgent : '';
       const isInAppWebView = /FBAN|FBAV|Instagram|WhatsApp|Line|MicroMessenger|\bwv\b/i.test(ua);
@@ -980,9 +980,14 @@ export const MichiHubScreen: React.FC<MichiHubScreenProps> = ({
 
     // 2. Si el navegador no tiene Web Speech API (Firefox, Huawei sin Google, etc.), usar grabador + Whisper directo
     if (!SpeechRec) {
-      startUniversalRecorder(stream);
+      await startUniversalRecorder(stream);
       return;
     }
+
+    // Liberar el stream temporal antes de iniciar Web Speech para que no choque el hardware de audio en Android
+    stream.getTracks().forEach((t) => {
+      try { t.stop(); } catch (_) {}
+    });
 
     // 3. Intentar Web Speech API primero; si falla (Huawei/Edge/Brave/Vivaldi), cambiar automáticamente al grabador Whisper
     try {
@@ -1070,14 +1075,14 @@ export const MichiHubScreen: React.FC<MichiHubScreenProps> = ({
 
       rec.onerror = (e: any) => {
         const err = e?.error || 'desconocido';
-        if (err === 'no-speech' || err === 'aborted') {
+        if (err === 'no-speech' || (err === 'aborted' && (rec as any).__manualStop)) {
           return;
         }
         // Fallback automático a grabador universal + Whisper cuando Web Speech falla (ej. Huawei/Edge/Brave)
-        if (!switchedToRecorder && mediaStreamRef.current) {
+        if (!switchedToRecorder) {
           switchedToRecorder = true;
           activeRecRef.current = null;
-          startUniversalRecorder(mediaStreamRef.current);
+          startUniversalRecorder();
           return;
         }
         stopMediaStream();
@@ -1091,12 +1096,10 @@ export const MichiHubScreen: React.FC<MichiHubScreenProps> = ({
         if (
           !(rec as any).__manualStop &&
           !receivedResult &&
-          startedAt > 0 &&
-          Date.now() - startedAt < 1200 &&
-          mediaStreamRef.current
+          (startedAt === 0 || Date.now() - startedAt < 1500)
         ) {
           switchedToRecorder = true;
-          startUniversalRecorder(mediaStreamRef.current);
+          startUniversalRecorder();
           return;
         }
         stopMediaStream();
@@ -1107,11 +1110,7 @@ export const MichiHubScreen: React.FC<MichiHubScreenProps> = ({
       setActiveRec(rec);
       activeRecRef.current = rec;
     } catch {
-      if (mediaStreamRef.current) {
-        startUniversalRecorder(mediaStreamRef.current);
-      } else {
-        setIsListening(false);
-      }
+      startUniversalRecorder();
     }
   };
 
