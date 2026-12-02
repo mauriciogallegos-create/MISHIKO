@@ -166,8 +166,8 @@ export const DinerMenuScreen: React.FC<DinerMenuScreenProps> = ({
                   : './assets/banners/banner_claro.jpg'
             }
             alt={`MISHIKO - La carta de Michi (${themeMode})`}
-            className="w-full h-auto max-h-[440px] object-cover object-center transition-opacity duration-500 block"
-            style={{ animation: 'mishikoBannerBreath 7s ease-in-out infinite' }}
+            className="w-full h-auto transition-opacity duration-500 block"
+            style={{ animation: 'mishikoBannerBreath 8s ease-in-out infinite' }}
           />
         </div>
       </section>
@@ -226,7 +226,7 @@ export const DinerMenuScreen: React.FC<DinerMenuScreenProps> = ({
           <img
             src="./assets/banners/banner_pasen_mesa.jpg"
             alt="MISHIKO ¡Pasen a la mesa! Makis al centro, palillos en mano"
-            className="w-full h-auto max-h-[320px] object-contain mx-auto transition-transform duration-700 group-hover:scale-[1.02]"
+            className="w-full h-auto block transition-transform duration-700 group-hover:scale-[1.02]"
             style={{ animation: 'mishikoBannerBreath 6.5s ease-in-out infinite' }}
           />
         </button>
