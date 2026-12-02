@@ -155,7 +155,7 @@ export const DinerMenuScreen: React.FC<DinerMenuScreenProps> = ({
           }
         `}</style>
 
-        <div className="relative w-full max-w-[1360px] mx-auto px-2 sm:px-6 py-2">
+        <div className="relative w-full">
           <img
             key={themeMode}
             src={
@@ -166,7 +166,7 @@ export const DinerMenuScreen: React.FC<DinerMenuScreenProps> = ({
                   : './assets/banners/banner_claro.jpg'
             }
             alt={`MISHIKO - La carta de Michi (${themeMode})`}
-            className="w-full h-auto max-h-[320px] object-contain mx-auto rounded-2xl transition-opacity duration-500"
+            className="w-full h-auto max-h-[440px] object-cover object-center transition-opacity duration-500 block"
             style={{ animation: 'mishikoBannerBreath 7s ease-in-out infinite' }}
           />
         </div>
