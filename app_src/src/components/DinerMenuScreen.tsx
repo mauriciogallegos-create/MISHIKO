@@ -222,8 +222,28 @@ export const DinerMenuScreen: React.FC<DinerMenuScreenProps> = ({
         </div>
       </section>
 
+      {/* Banner Animado "¡PASEN A LA MESA!" debajo de Michi en Vivo */}
+      <section className="w-full bg-[var(--mishiko-canvas)] fluid-shell-pad pt-5 pb-1">
+        <button
+          type="button"
+          onClick={() => {
+            const el = document.getElementById('mishiko-menu-grid');
+            el?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          }}
+          className="group relative w-full overflow-hidden rounded-3xl border border-amber-500/30 shadow-lg hover:shadow-xl transition-all block text-left cursor-pointer bg-[#F59E0B]"
+          title="Ver toda la carta de MISHIKO"
+        >
+          <img
+            src="./assets/banners/banner_pasen_mesa.jpg"
+            alt="MISHIKO ¡Pasen a la mesa! Makis al centro, palillos en mano"
+            className="w-full h-[155px] sm:h-[210px] md:h-[245px] object-cover object-center transition-transform duration-700 group-hover:scale-[1.03]"
+            style={{ animation: 'mishikoBannerBreath 6.5s ease-in-out infinite' }}
+          />
+        </button>
+      </section>
+
       {/* Main Catalog Workspace (Adaptive Theme Canvas) */}
-      <div className="w-full flex-1 bg-[var(--mishiko-canvas)] fluid-shell-pad py-7 sm:py-9">
+      <div id="mishiko-menu-grid" className="w-full flex-1 bg-[var(--mishiko-canvas)] fluid-shell-pad py-6 sm:py-8">
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-7 xl:gap-10 items-start">
           {/* Main Menu Column */}
           <div className="lg:col-span-8 xl:col-span-9 space-y-7 min-w-0">
