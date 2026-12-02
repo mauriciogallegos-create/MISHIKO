@@ -138,36 +138,46 @@ export const DinerMenuScreen: React.FC<DinerMenuScreenProps> = ({
 
   return (
     <div className="w-full flex-1 flex flex-col pb-28 md:pb-12">
-      {/* Full-bleed Gallery Hero Band with React Bits SplitText & subtle AmbientCanvas */}
-      <section className="relative overflow-hidden w-full bg-[#F5F5F7] dark:bg-[#1D1B19] border-b border-black/[0.06] dark:border-white/[0.08] fluid-shell-pad py-8 sm:py-12">
-        <AmbientCanvas />
-        <div className="relative z-10 flex flex-wrap items-end justify-between gap-6">
-          <div className="space-y-2 max-w-3xl">
-            <div className="flex flex-wrap items-center gap-2 text-xs font-semibold tracking-[-0.01em] text-[#6E6E73] dark:text-[#A1A1A6]">
-              <span>Mesa #{tableNumber} Conectada</span>
-              <span aria-hidden="true">·</span>
-              <span className="text-[#9E3304] dark:text-amber-400">
-                Carta sincronizada en vivo
-              </span>
-            </div>
-            <SplitText
-              text={
-                themeMode === 'negro'
-                  ? 'Modo Negro · Menú Digital'
-                  : themeMode === 'matcha'
-                    ? 'Matcha & Oro · Menú Digital'
-                    : 'Menú Digital'
-              }
-              as="h1"
-              className="apple-hero-display text-[#1D1D1F] dark:text-white"
-            />
-            <p className="text-[17px] leading-[1.44] text-[#6E6E73] dark:text-[#CCCCCC]">
-              Cocina tradicional y fusión servida directo a tu mesa. Explora, personaliza y ordena al instante.
-            </p>
+      {/* Hero Banner Oficial MISHIKO por Tema (Claro / Negro / Matcha) con animación viva */}
+      <section
+        className={`relative overflow-hidden w-full border-b transition-colors duration-500 ${
+          themeMode === 'negro'
+            ? 'bg-[#1D0B11] border-white/[0.08]'
+            : themeMode === 'matcha'
+              ? 'bg-[#E8ECD6] border-emerald-900/10'
+              : 'bg-[#F9EFF2] border-black/[0.06]'
+        }`}
+      >
+        <style>{`
+          @keyframes mishikoBannerBreath {
+            0%, 100% { transform: scale(1) translateY(0px); }
+            50% { transform: scale(1.025) translateY(-3px); }
+          }
+        `}</style>
+
+        <div className="relative w-full max-w-[1440px] mx-auto">
+          <img
+            key={themeMode}
+            src={
+              themeMode === 'negro'
+                ? './assets/banners/banner_negro.jpg'
+                : themeMode === 'matcha'
+                  ? './assets/banners/banner_matcha.jpg'
+                  : './assets/banners/banner_claro.jpg'
+            }
+            alt={`MISHIKO - La carta de Michi (${themeMode})`}
+            className="w-full h-[180px] sm:h-[260px] md:h-[320px] lg:h-[360px] object-cover object-center transition-opacity duration-500"
+            style={{ animation: 'mishikoBannerBreath 7s ease-in-out infinite' }}
+          />
+
+          {/* Selector de Tema interactivo sobre el banner */}
+          <div className="absolute top-3 right-3 sm:top-5 sm:right-6 z-20">
+            <ThemeSelector theme={themeMode} onChange={onChangeTheme} compact />
           </div>
 
-          <div className="flex flex-wrap items-center gap-3">
-            <ThemeSelector theme={themeMode} onChange={onChangeTheme} />
+          {/* Indicador de Mesa en móvil */}
+          <div className="sm:hidden absolute bottom-2.5 left-3 z-20 px-2.5 py-1 rounded-full bg-black/70 text-white text-[10px] font-bold backdrop-blur-sm">
+            Mesa #{tableNumber} · Carta en vivo
           </div>
         </div>
       </section>
