@@ -1,17 +1,5 @@
 import React, { useState } from 'react';
-import {
-  Award,
-  CheckCircle2,
-  Gift,
-  KeyRound,
-  LogOut,
-  Mail,
-  Phone,
-  Sparkles,
-  User,
-  UserPlus,
-  X,
-} from 'lucide-react';
+import { X, Mail, Lock, User, Phone, Sparkles, Gift, LogOut, Award, ArrowUpRight } from 'lucide-react';
 import { DinerAccount } from '../types/mishiko';
 
 interface DinerAccountModalProps {
@@ -36,7 +24,6 @@ export const DinerAccountModal: React.FC<DinerAccountModalProps> = ({
   const displayTable = currentTable || tableNumber || '04';
   const [tab, setTab] = useState<'login' | 'register'>('register');
 
-  // Form fields
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
@@ -51,36 +38,50 @@ export const DinerAccountModal: React.FC<DinerAccountModalProps> = ({
       setFeedback('Por favor completa tu nombre y correo electrónico.');
       return;
     }
-    const newUser: DinerAccount = {
+    const newAccount: DinerAccount = {
       id: `usr-${Date.now()}`,
       name: name.trim(),
       email: email.trim(),
-      phone: phone.trim() || '987 654 321',
-      tier: 'VIP Platino',
-      points: 150, // 100 de bienvenida + 50 de cortesía
-      joinedDate: 'Hoy',
+      phone: phone.trim() || '999 000 000',
+      tier: 'Comensal',
+      points: 150,
+      joinedDate: new Date().toLocaleDateString('es-PE', { month: 'short', year: 'numeric' }),
     };
-    onLogin(newUser);
+    localStorage.setItem('mishiko_diner_user', JSON.stringify(newAccount));
+    onLogin(newAccount);
     setFeedback(null);
+    onClose();
   };
 
   const handleLogin = (e: React.FormEvent) => {
     e.preventDefault();
     if (!email.trim()) {
-      setFeedback('Ingresa tu correo para iniciar sesión.');
+      setFeedback('Ingresa tu correo electrónico.');
       return;
     }
-    const loggedUser: DinerAccount = {
-      id: `usr-demo`,
-      name: email.split('@')[0],
+    const stored = localStorage.getItem('mishiko_diner_user');
+    if (stored) {
+      const parsed: DinerAccount = JSON.parse(stored);
+      if (parsed.email.toLowerCase() === email.trim().toLowerCase()) {
+        onLogin(parsed);
+        setFeedback(null);
+        onClose();
+        return;
+      }
+    }
+    const fallbackUser: DinerAccount = {
+      id: `usr-${Date.now()}`,
+      name: email.split('@')[0].replace(/[._]/g, ' '),
       email: email.trim(),
       phone: '987 654 321',
-      tier: 'VIP Platino',
-      points: 120,
+      tier: 'VIP Gold',
+      points: 180,
       joinedDate: 'Nov 2026',
     };
-    onLogin(loggedUser);
+    localStorage.setItem('mishiko_diner_user', JSON.stringify(fallbackUser));
+    onLogin(fallbackUser);
     setFeedback(null);
+    onClose();
   };
 
   const handleDemoLogin = () => {
@@ -93,247 +94,308 @@ export const DinerAccountModal: React.FC<DinerAccountModalProps> = ({
       points: 240,
       joinedDate: 'Nov 2026',
     };
+    localStorage.setItem('mishiko_diner_user', JSON.stringify(demoUser));
     onLogin(demoUser);
     setFeedback(null);
+    onClose();
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-in fade-in duration-200">
-      <div className="relative w-full max-w-md rounded-3xl bg-white dark:bg-[#1A1614] border border-stone-200 dark:border-stone-800 shadow-2xl overflow-hidden text-stone-900 dark:text-stone-100">
-        
-        {/* Header con gradiente MISHIKO */}
-        <div className="relative px-6 pt-6 pb-4 bg-gradient-to-br from-[#9E3304] to-[#7B2400] text-white">
-          <button
-            type="button"
-            onClick={onClose}
-            className="absolute top-4 right-4 p-1.5 rounded-full bg-black/20 hover:bg-black/30 transition-colors"
-          >
-            <X className="w-5 h-5" />
-          </button>
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-black/65 backdrop-blur-sm animate-in fade-in duration-200 overflow-y-auto">
+      <style>{`
+        @keyframes mishikoFloat {
+          0%, 100% { transform: translateY(0px) rotate(-1deg); }
+          50% { transform: translateY(-10px) rotate(2deg); }
+        }
+        @keyframes mishikoPulseRing {
+          0%, 100% { transform: scale(1); opacity: 0.35; }
+          50% { transform: scale(1.1); opacity: 0.65; }
+        }
+      `}</style>
 
-          <div className="flex items-center gap-3">
-            <div className="w-12 h-12 rounded-2xl bg-white/20 border border-white/30 flex items-center justify-center shadow-inner">
-              <img src="./assets/logo.png" alt="MISHIKO" className="w-8 h-8 object-contain" />
+      <div className="relative w-full max-w-3xl rounded-[28px] bg-[#FFFDF9] dark:bg-[#1A1614] border border-stone-200 dark:border-stone-800 shadow-2xl overflow-hidden text-stone-900 dark:text-stone-100 grid grid-cols-1 md:grid-cols-12 my-auto">
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label="Cerrar ventana"
+          className="absolute top-4 right-4 z-20 w-9 h-9 rounded-full border border-stone-300 dark:border-stone-700 bg-white/90 dark:bg-stone-900/90 hover:bg-stone-100 dark:hover:bg-stone-800 flex items-center justify-center transition-colors shadow-sm"
+        >
+          <X className="w-4 h-4 text-stone-700 dark:text-stone-200" />
+        </button>
+
+        {/* PANEL IZQUIERDO: Estilo vibrante amarillo/dorado MISHIKO con logo animado */}
+        <div className="md:col-span-5 bg-gradient-to-br from-[#FACC15] via-[#F59E0B] to-[#D97706] text-[#1D1D1F] p-6 sm:p-7 flex flex-col justify-between relative overflow-hidden">
+          <div className="space-y-2 relative z-10">
+            <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded-full bg-white/85 backdrop-blur-sm shadow-sm">
+              <img src="./assets/logo.png" alt="MISHIKO" className="h-5 w-auto object-contain" />
+              <span className="text-[10px] font-black uppercase tracking-wider text-[#9E3304]">
+                Club MISHIKO
+              </span>
             </div>
-            <div>
-              <div className="text-xs font-bold uppercase tracking-wider text-amber-200 flex items-center gap-1">
-                <Sparkles className="w-3.5 h-3.5" /> Club MISHIKO
-              </div>
-              <h2 className="text-xl font-black">
-                {currentUser ? 'Mi Perfil de Comensal' : 'Cuenta de Comensal'}
-              </h2>
+
+            <h2 className="text-2xl sm:text-3xl font-black tracking-tight leading-[1.05] uppercase pt-2">
+              {currentUser ? '¡HOLA DE NUEVO!' : '¡TU MESA ESTÁ LISTA!'}
+            </h2>
+            <p className="text-xs sm:text-[13px] font-medium text-[#1D1D1F]/80 leading-snug">
+              Trae a tus amigos. Nosotros ponemos los makis, el ramen y a Michi.
+            </p>
+          </div>
+
+          {/* Mascota Michi con movimiento continuo */}
+          <div className="relative my-5 flex flex-col items-center justify-center z-10">
+            <div
+              className="absolute w-36 h-36 rounded-full bg-white/40 blur-xl pointer-events-none"
+              style={{ animation: 'mishikoPulseRing 3s ease-in-out infinite' }}
+            />
+            <img
+              src="./assets/michi/michi-macho-saludo.png"
+              alt="Michi MISHIKO animado"
+              className="w-36 h-36 sm:w-44 sm:h-44 object-contain drop-shadow-xl relative z-10"
+              style={{ animation: 'mishikoFloat 3.2s ease-in-out infinite' }}
+            />
+            <div className="-mt-2 px-3.5 py-1.5 bg-[#FFFDF9] border-2 border-[#1D1D1F] rounded-md shadow-md -rotate-2 relative z-20">
+              <span className="text-[11px] font-black tracking-wide uppercase text-[#1D1D1F]">
+                ¡MESA #{displayTable} SERVIDA!
+              </span>
             </div>
+          </div>
+
+          <div className="text-[11px] font-bold text-[#1D1D1F]/75 relative z-10">
+            ✨ 150 Puntos de bienvenida al instante
           </div>
         </div>
 
-        {/* CONTENIDO: Si ya está logueado, mostrar Perfil */}
-        {currentUser ? (
-          <div className="p-6 space-y-5">
-            {/* Tarjeta de Usuario VIP */}
-            <div className="p-4 rounded-2xl bg-gradient-to-br from-amber-500/10 via-amber-500/5 to-transparent border border-amber-500/20 flex items-center gap-4">
-              <div className="w-14 h-14 rounded-2xl bg-[#9E3304] text-white font-black text-xl flex items-center justify-center shadow-md shrink-0">
-                {currentUser.name.charAt(0).toUpperCase()}
+        {/* PANEL DERECHO: Formulario limpio estilo crema */}
+        <div className="md:col-span-7 p-6 sm:p-8 flex flex-col justify-center">
+          {currentUser ? (
+            <div className="space-y-4">
+              <div>
+                <h3 className="text-2xl font-black tracking-tight uppercase">MI PERFIL MISHIKO</h3>
+                <p className="text-xs text-stone-500 dark:text-stone-400">
+                  Sesión activa en Mesa #{displayTable}
+                </p>
               </div>
-              <div className="flex-1 min-w-0">
-                <div className="flex items-center gap-2">
-                  <h3 className="text-base font-extrabold truncate">{currentUser.name}</h3>
-                  <span className="px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-600 dark:text-amber-400 text-[10px] font-black uppercase tracking-wider">
-                    {currentUser.tier}
+
+              <div className="p-4 rounded-2xl bg-[#F5EFE6] dark:bg-stone-800/60 border border-stone-200 dark:border-stone-700 flex items-center gap-4">
+                <div className="w-12 h-12 rounded-2xl bg-[#9E3304] text-white font-black text-lg flex items-center justify-center shrink-0">
+                  {currentUser.name.charAt(0).toUpperCase()}
+                </div>
+                <div className="flex-1 min-w-0">
+                  <div className="flex items-center gap-2">
+                    <span className="text-sm font-extrabold truncate">{currentUser.name}</span>
+                    <span className="px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-700 dark:text-amber-300 text-[10px] font-black uppercase">
+                      {currentUser.tier}
+                    </span>
+                  </div>
+                  <div className="text-xs text-stone-500 truncate">{currentUser.email}</div>
+                </div>
+              </div>
+
+              <div className="p-4 rounded-2xl bg-[#F5EFE6] dark:bg-stone-800/50 border border-stone-200 dark:border-stone-700 space-y-1.5">
+                <div className="flex justify-between items-center">
+                  <span className="text-xs font-bold text-stone-600 dark:text-stone-300 flex items-center gap-1.5">
+                    <Award className="w-4 h-4 text-amber-600" /> Puntos Acumulados
+                  </span>
+                  <span className="text-xl font-black text-[#9E3304] dark:text-amber-400">
+                    {currentUser.points} pts
                   </span>
                 </div>
-                <div className="text-xs text-stone-500 truncate">{currentUser.email}</div>
-                <div className="text-[11px] text-stone-400 mt-0.5">Mesa actual: #{displayTable} (Salón)</div>
+                <p className="text-[11px] text-stone-500 dark:text-stone-400">
+                  🎁 Equivalente a <strong>S/ {(currentUser.points / 10).toFixed(2)}</strong> de descuento o 1x Té Verde Jazmín gratis.
+                </p>
               </div>
-            </div>
 
-            {/* Tarjeta de Puntos Fidelidad */}
-            <div className="p-4 rounded-2xl bg-stone-50 dark:bg-stone-800/50 border border-stone-200 dark:border-stone-700/60 space-y-2">
-              <div className="flex justify-between items-center">
-                <span className="text-xs font-bold text-stone-500 flex items-center gap-1.5">
-                  <Award className="w-4 h-4 text-amber-500" /> Puntos Acumulados
-                </span>
-                <span className="text-xl font-black text-[#9E3304] dark:text-amber-400">
-                  {currentUser.points} pts
-                </span>
-              </div>
-              <p className="text-[11px] text-stone-500 leading-snug">
-                🎁 Tienes equivalente a <strong>S/ {(currentUser.points / 10).toFixed(2)}</strong> de descuento en tu cuenta o 1x Té Verde Jazmín gratis.
-              </p>
-            </div>
-
-            <button
-              type="button"
-              onClick={() => {
-                onLogout();
-                onClose();
-              }}
-              className="w-full py-3 rounded-xl border border-red-300 dark:border-red-900/40 text-red-600 dark:text-red-400 font-bold text-xs hover:bg-red-50 dark:hover:bg-red-950/20 transition-colors flex items-center justify-center gap-2"
-            >
-              <LogOut className="w-4 h-4" />
-              <span>Cerrar Sesión</span>
-            </button>
-          </div>
-        ) : (
-          /* CONTENIDO: Formulario de Registro / Login */
-          <div className="p-6 space-y-4">
-            {/* Selector de Pestañas */}
-            <div className="grid grid-cols-2 p-1 rounded-xl bg-stone-100 dark:bg-stone-800 text-xs font-bold">
               <button
                 type="button"
-                onClick={() => { setTab('register'); setFeedback(null); }}
-                className={`py-2 rounded-lg transition-all ${
-                  tab === 'register'
-                    ? 'bg-white dark:bg-stone-900 text-[#9E3304] dark:text-amber-400 shadow-sm'
-                    : 'text-stone-500 hover:text-stone-900 dark:hover:text-white'
-                }`}
+                onClick={() => {
+                  localStorage.removeItem('mishiko_diner_user');
+                  onLogout();
+                  onClose();
+                }}
+                className="w-full py-3.5 rounded-2xl bg-[#1D1D1F] hover:bg-black text-white font-bold text-xs flex items-center justify-center gap-2 transition-colors"
               >
-                Crear Cuenta (Gratis)
-              </button>
-              <button
-                type="button"
-                onClick={() => { setTab('login'); setFeedback(null); }}
-                className={`py-2 rounded-lg transition-all ${
-                  tab === 'login'
-                    ? 'bg-white dark:bg-stone-900 text-[#9E3304] dark:text-amber-400 shadow-sm'
-                    : 'text-stone-500 hover:text-stone-900 dark:hover:text-white'
-                }`}
-              >
-                Iniciar Sesión
+                <LogOut className="w-4 h-4" />
+                <span>Cerrar Sesión</span>
               </button>
             </div>
-
-            {feedback && (
-              <div className="p-3 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-800 text-amber-800 dark:text-amber-200 text-xs font-medium">
-                {feedback}
+          ) : (
+            <div className="space-y-4">
+              <div>
+                <div className="flex items-center justify-between pr-8">
+                  <h3 className="text-xl sm:text-2xl font-black tracking-tight uppercase">
+                    {tab === 'register' ? '¿ARMAMOS TU CUENTA?' : '¡BIENVENIDO DE VUELTA!'}
+                  </h3>
+                  <ArrowUpRight className="w-4 h-4 text-stone-400 hidden sm:block" />
+                </div>
+                <p className="text-xs text-stone-500 dark:text-stone-400 mt-0.5">
+                  Completa tus datos y acumula puntos en MISHIKO.
+                </p>
               </div>
-            )}
 
-            {tab === 'register' ? (
-              <form onSubmit={handleRegister} className="space-y-3">
-                <div className="p-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-300 dark:border-emerald-800 text-emerald-800 dark:text-emerald-300 text-xs flex items-center gap-2">
-                  <Gift className="w-4 h-4 text-emerald-600 shrink-0" />
-                  <span>¡Gana <strong>150 Puntos de Bienvenida</strong> al registrarte hoy en Mesa #{displayTable}!</span>
-                </div>
-
-                <div>
-                  <label className="text-xs font-bold text-stone-600 dark:text-stone-300">Nombre Completo</label>
-                  <div className="relative mt-1">
-                    <User className="w-4 h-4 text-stone-400 absolute left-3 top-3" />
-                    <input
-                      type="text"
-                      required
-                      placeholder="Ej: Mauricio Gallegos"
-                      value={name}
-                      onChange={(e) => setName(e.target.value)}
-                      className="w-full pl-9 pr-3 py-2.5 rounded-xl border border-stone-200 dark:border-stone-700 bg-stone-50 dark:bg-stone-800/50 text-xs focus:outline-none focus:ring-2 focus:ring-[#9E3304]"
-                    />
-                  </div>
-                </div>
-
-                <div>
-                  <label className="text-xs font-bold text-stone-600 dark:text-stone-300">Correo Electrónico</label>
-                  <div className="relative mt-1">
-                    <Mail className="w-4 h-4 text-stone-400 absolute left-3 top-3" />
-                    <input
-                      type="email"
-                      required
-                      placeholder="tu@correo.com"
-                      value={email}
-                      onChange={(e) => setEmail(e.target.value)}
-                      className="w-full pl-9 pr-3 py-2.5 rounded-xl border border-stone-200 dark:border-stone-700 bg-stone-50 dark:bg-stone-800/50 text-xs focus:outline-none focus:ring-2 focus:ring-[#9E3304]"
-                    />
-                  </div>
-                </div>
-
-                <div>
-                  <label className="text-xs font-bold text-stone-600 dark:text-stone-300">Teléfono Celular</label>
-                  <div className="relative mt-1">
-                    <Phone className="w-4 h-4 text-stone-400 absolute left-3 top-3" />
-                    <input
-                      type="tel"
-                      placeholder="Ej: 987654321"
-                      value={phone}
-                      onChange={(e) => setPhone(e.target.value)}
-                      className="w-full pl-9 pr-3 py-2.5 rounded-xl border border-stone-200 dark:border-stone-700 bg-stone-50 dark:bg-stone-800/50 text-xs focus:outline-none focus:ring-2 focus:ring-[#9E3304]"
-                    />
-                  </div>
-                </div>
-
-                <div>
-                  <label className="text-xs font-bold text-stone-600 dark:text-stone-300">Contraseña</label>
-                  <div className="relative mt-1">
-                    <KeyRound className="w-4 h-4 text-stone-400 absolute left-3 top-3" />
-                    <input
-                      type="password"
-                      required
-                      placeholder="Crea una contraseña segura"
-                      value={password}
-                      onChange={(e) => setPassword(e.target.value)}
-                      className="w-full pl-9 pr-3 py-2.5 rounded-xl border border-stone-200 dark:border-stone-700 bg-stone-50 dark:bg-stone-800/50 text-xs focus:outline-none focus:ring-2 focus:ring-[#9E3304]"
-                    />
-                  </div>
-                </div>
-
+              <div className="flex p-1 rounded-xl bg-[#F3EDE2] dark:bg-stone-800 border border-stone-200 dark:border-stone-700">
                 <button
-                  type="submit"
-                  className="w-full py-3.5 rounded-xl bg-[#9E3304] hover:bg-[#822802] text-white font-black text-xs shadow-lg transition-all flex items-center justify-center gap-2 mt-4"
+                  type="button"
+                  onClick={() => { setTab('register'); setFeedback(null); }}
+                  className={`flex-1 py-2 rounded-lg text-xs font-bold transition-all ${
+                    tab === 'register'
+                      ? 'bg-white dark:bg-stone-900 text-[#1D1D1F] dark:text-white shadow-sm'
+                      : 'text-stone-500'
+                  }`}
                 >
-                  <UserPlus className="w-4 h-4" />
-                  <span>Crear Cuenta y Ganar Puntos</span>
+                  Crear Cuenta (Gratis)
                 </button>
-              </form>
-            ) : (
-              <form onSubmit={handleLogin} className="space-y-3">
-                <div>
-                  <label className="text-xs font-bold text-stone-600 dark:text-stone-300">Correo Electrónico</label>
-                  <div className="relative mt-1">
-                    <Mail className="w-4 h-4 text-stone-400 absolute left-3 top-3" />
-                    <input
-                      type="email"
-                      required
-                      placeholder="tu@correo.com"
-                      value={email}
-                      onChange={(e) => setEmail(e.target.value)}
-                      className="w-full pl-9 pr-3 py-2.5 rounded-xl border border-stone-200 dark:border-stone-700 bg-stone-50 dark:bg-stone-800/50 text-xs focus:outline-none focus:ring-2 focus:ring-[#9E3304]"
-                    />
-                  </div>
-                </div>
-
-                <div>
-                  <label className="text-xs font-bold text-stone-600 dark:text-stone-300">Contraseña</label>
-                  <div className="relative mt-1">
-                    <KeyRound className="w-4 h-4 text-stone-400 absolute left-3 top-3" />
-                    <input
-                      type="password"
-                      required
-                      placeholder="••••••••"
-                      value={password}
-                      onChange={(e) => setPassword(e.target.value)}
-                      className="w-full pl-9 pr-3 py-2.5 rounded-xl border border-stone-200 dark:border-stone-700 bg-stone-50 dark:bg-stone-800/50 text-xs focus:outline-none focus:ring-2 focus:ring-[#9E3304]"
-                    />
-                  </div>
-                </div>
-
                 <button
-                  type="submit"
-                  className="w-full py-3.5 rounded-xl bg-[#9E3304] hover:bg-[#822802] text-white font-black text-xs shadow-lg transition-all mt-4"
+                  type="button"
+                  onClick={() => { setTab('login'); setFeedback(null); }}
+                  className={`flex-1 py-2 rounded-lg text-xs font-bold transition-all ${
+                    tab === 'login'
+                      ? 'bg-white dark:bg-stone-900 text-[#1D1D1F] dark:text-white shadow-sm'
+                      : 'text-stone-500'
+                  }`}
                 >
                   Iniciar Sesión
                 </button>
+              </div>
 
-                <div className="pt-3 border-t border-stone-200 dark:border-stone-800">
+              {feedback && (
+                <div className="p-2.5 rounded-xl bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-800 text-red-700 dark:text-red-300 text-xs font-semibold">
+                  {feedback}
+                </div>
+              )}
+
+              {tab === 'register' ? (
+                <form onSubmit={handleRegister} className="space-y-3">
+                  <div>
+                    <label className="text-xs font-bold text-stone-700 dark:text-stone-300">Tu nombre</label>
+                    <div className="relative mt-1">
+                      <User className="w-4 h-4 text-stone-400 absolute left-3.5 top-3" />
+                      <input
+                        type="text"
+                        required
+                        placeholder="¿Cómo te llamas?"
+                        value={name}
+                        onChange={(e) => setName(e.target.value)}
+                        className="w-full pl-10 pr-4 py-2.5 rounded-xl bg-[#F5EFE6] dark:bg-stone-800 border border-stone-200 dark:border-stone-700 text-xs focus:outline-none focus:ring-2 focus:ring-amber-500"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="text-xs font-bold text-stone-700 dark:text-stone-300">Correo electrónico</label>
+                      <div className="relative mt-1">
+                        <Mail className="w-4 h-4 text-stone-400 absolute left-3.5 top-3" />
+                        <input
+                          type="email"
+                          required
+                          placeholder="tu@correo.com"
+                          value={email}
+                          onChange={(e) => setEmail(e.target.value)}
+                          className="w-full pl-10 pr-3 py-2.5 rounded-xl bg-[#F5EFE6] dark:bg-stone-800 border border-stone-200 dark:border-stone-700 text-xs focus:outline-none focus:ring-2 focus:ring-amber-500"
+                        />
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className="text-xs font-bold text-stone-700 dark:text-stone-300">Tu WhatsApp</label>
+                      <div className="relative mt-1">
+                        <Phone className="w-4 h-4 text-stone-400 absolute left-3.5 top-3" />
+                        <input
+                          type="tel"
+                          placeholder="999 888 777"
+                          value={phone}
+                          onChange={(e) => setPhone(e.target.value)}
+                          className="w-full pl-10 pr-3 py-2.5 rounded-xl bg-[#F5EFE6] dark:bg-stone-800 border border-stone-200 dark:border-stone-700 text-xs focus:outline-none focus:ring-2 focus:ring-amber-500"
+                        />
+                      </div>
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="text-xs font-bold text-stone-700 dark:text-stone-300">Contraseña</label>
+                    <div className="relative mt-1">
+                      <Lock className="w-4 h-4 text-stone-400 absolute left-3.5 top-3" />
+                      <input
+                        type="password"
+                        required
+                        placeholder="Mínimo 4 caracteres"
+                        value={password}
+                        onChange={(e) => setPassword(e.target.value)}
+                        className="w-full pl-10 pr-4 py-2.5 rounded-xl bg-[#F5EFE6] dark:bg-stone-800 border border-stone-200 dark:border-stone-700 text-xs focus:outline-none focus:ring-2 focus:ring-amber-500"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="p-2.5 rounded-xl bg-[#F5EFE6] dark:bg-stone-800/60 border border-stone-200 dark:border-stone-700 text-[11px] text-stone-600 dark:text-stone-300 flex items-center gap-2">
+                    <Gift className="w-4 h-4 text-[#9E3304] dark:text-amber-400 shrink-0" />
+                    <span>
+                      Tu registro incluye <strong>150 Puntos de Bienvenida</strong> para usar en Mesa #{displayTable}.
+                    </span>
+                  </div>
+
+                  <button
+                    type="submit"
+                    className="w-full py-3.5 rounded-2xl bg-[#1D1D1F] hover:bg-black text-white font-bold text-xs shadow-lg transition-all flex items-center justify-center gap-2"
+                  >
+                    <Sparkles className="w-4 h-4 text-amber-400" />
+                    <span>Crear Cuenta en MISHIKO</span>
+                  </button>
+                </form>
+              ) : (
+                <form onSubmit={handleLogin} className="space-y-3">
+                  <div>
+                    <label className="text-xs font-bold text-stone-700 dark:text-stone-300">Correo electrónico</label>
+                    <div className="relative mt-1">
+                      <Mail className="w-4 h-4 text-stone-400 absolute left-3.5 top-3" />
+                      <input
+                        type="email"
+                        required
+                        placeholder="tu@correo.com"
+                        value={email}
+                        onChange={(e) => setEmail(e.target.value)}
+                        className="w-full pl-10 pr-4 py-2.5 rounded-xl bg-[#F5EFE6] dark:bg-stone-800 border border-stone-200 dark:border-stone-700 text-xs focus:outline-none focus:ring-2 focus:ring-amber-500"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="text-xs font-bold text-stone-700 dark:text-stone-300">Contraseña</label>
+                    <div className="relative mt-1">
+                      <Lock className="w-4 h-4 text-stone-400 absolute left-3.5 top-3" />
+                      <input
+                        type="password"
+                        required
+                        placeholder="••••••••"
+                        value={password}
+                        onChange={(e) => setPassword(e.target.value)}
+                        className="w-full pl-10 pr-4 py-2.5 rounded-xl bg-[#F5EFE6] dark:bg-stone-800 border border-stone-200 dark:border-stone-700 text-xs focus:outline-none focus:ring-2 focus:ring-amber-500"
+                      />
+                    </div>
+                  </div>
+
+                  <button
+                    type="submit"
+                    className="w-full py-3.5 rounded-2xl bg-[#1D1D1F] hover:bg-black text-white font-bold text-xs shadow-lg transition-all"
+                  >
+                    Ingresar a mi Cuenta
+                  </button>
+
                   <button
                     type="button"
                     onClick={handleDemoLogin}
-                    className="w-full py-2.5 rounded-xl bg-stone-100 dark:bg-stone-800 hover:bg-stone-200 text-stone-700 dark:text-stone-200 text-xs font-bold transition-colors"
+                    className="w-full py-2.5 rounded-2xl border border-amber-500/40 bg-amber-50 dark:bg-amber-950/30 text-[#9E3304] dark:text-amber-300 text-xs font-bold hover:bg-amber-100 transition-colors"
                   >
-                    ⚡ Acceso Rápido: Mauricio Gallegos (Demo)
+                    ⚡ Acceso Rápido Demo (Mauricio · 240 pts)
                   </button>
-                </div>
-              </form>
-            )}
-          </div>
-        )}
+                </form>
+              )}
+
+              <div className="text-center text-[11px] text-stone-400 pt-1">
+                Atención todos los días · Mesa #{displayTable} conectada
+              </div>
+            </div>
+          )}
+        </div>
       </div>
     </div>
   );

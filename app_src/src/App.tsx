@@ -6,6 +6,7 @@ import {
   KeyRound,
   Maximize2,
   Minimize2,
+  Music,
   PawPrint,
   QrCode,
   ReceiptText,
@@ -19,6 +20,7 @@ import { DinerOrderScreen } from './components/DinerOrderScreen';
 import { MichiHubScreen } from './components/MichiHubScreen';
 import { ThemeSelector } from './components/ThemeSelector';
 import { DinerAccountModal } from './components/DinerAccountModal';
+import { ambientMusic } from './services/ambientMusic';
 import {
   BackendMenuResponse,
   BackendMesaResponse,
@@ -226,6 +228,7 @@ function MainApp() {
   const [resumenCaja, setResumenCaja] = useState<ArqueoCajaBackend | null>(null);
   const [cajaLoading, setCajaLoading] = useState(false);
   const [alerts, setAlerts] = useState<MichiAlert[]>(INITIAL_ALERTS);
+  const unreadAlertsCount = useMemo(() => alerts.filter((a) => a.unread).length, [alerts]);
   const [waitlistDishIds, setWaitlistDishIds] = useState<string[]>([]);
   const [michiConfig, setMichiConfig] = useState<MichiConfig>(INITIAL_MICHI_CONFIG);
   const [michiGreeting, setMichiGreeting] = useState(
@@ -246,6 +249,13 @@ function MainApp() {
     }
   });
   const [isAccountModalOpen, setIsAccountModalOpen] = useState(false);
+  const [isMusicOn, setIsMusicOn] = useState(false);
+
+  const toggleMusic = () => {
+    const next = ambientMusic.toggle();
+    setIsMusicOn(next);
+    showToast(next ? '🎵 Música ambiental MISHIKO activada' : '🔇 Música ambiental pausada');
+  };
 
   const handleDinerLogin = (acc: DinerAccount) => {
     setDinerUser(acc);
@@ -661,6 +671,7 @@ function MainApp() {
         },
       ];
     });
+    ambientMusic.playPurchaseMelody();
     showToast(`Agregado: ${quantity}x ${dish.name}`);
   };
 
@@ -682,6 +693,7 @@ function MainApp() {
 
   const handleSubmitCartOrder = async () => {
     if (cart.length === 0) return;
+    ambientMusic.playPurchaseMelody();
 
     const newKdsItems: KdsItem[] = cart.map((item) => {
       const dish = dishes.find((d) => d.id === item.dishId);
@@ -1182,6 +1194,19 @@ function MainApp() {
                     <span className="tabular-nums">Bandeja ({cartCount})</span>
                   </button>
                 )}
+                <button
+                  type="button"
+                  onClick={toggleMusic}
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full text-xs font-semibold min-h-[36px] whitespace-nowrap shrink-0 border transition-colors ${
+                    isMusicOn
+                      ? 'bg-amber-100 dark:bg-amber-950/60 text-[#9E3304] dark:text-amber-300 border-amber-300 dark:border-amber-700'
+                      : 'bg-white dark:bg-[#272729] border-black/[0.08] dark:border-white/[0.12] text-[#1D1D1F] dark:text-white'
+                  }`}
+                  title={isMusicOn ? 'Pausar música ambiental' : 'Activar música japonesa al comprar'}
+                >
+                  <Music className={`w-3.5 h-3.5 ${isMusicOn ? 'animate-pulse text-[#9E3304] dark:text-amber-400' : 'text-stone-500'}`} aria-hidden="true" />
+                  <span className="hidden sm:inline">{isMusicOn ? 'Música ON' : 'Música'}</span>
+                </button>
                 <button
                   type="button"
                   onClick={() => setDinerTab('pedido')}
