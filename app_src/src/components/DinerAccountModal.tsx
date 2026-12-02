@@ -8,9 +8,17 @@ interface DinerAccountModalProps {
   currentUser: DinerAccount | null;
   onLogin: (user: DinerAccount) => void;
   onLogout: () => void;
+  onRedeemReward?: (rewardTitle: string, pointsCost: number) => void;
   currentTable?: string;
   tableNumber?: string;
 }
+
+const REWARD_OPTIONS = [
+  { id: 'rew-200', points: 200, title: 'Té Verde Jazmín Frío Gratis', emoji: '🍵', badge: 'Bebida' },
+  { id: 'rew-500', points: 500, title: 'S/ 15.00 de Descuento en tu Cuenta', emoji: '💸', badge: 'Descuento' },
+  { id: 'rew-800', points: 800, title: '1x Onigiri de Salmón o Atún Gratis', emoji: '🍙', badge: 'Japonés' },
+  { id: 'rew-1000', points: 1000, title: '1x Plato a tu Elección Gratis (Ramen, Makis o Godzilla)', emoji: '🍜', badge: 'Gran Premio' },
+];
 
 export const DinerAccountModal: React.FC<DinerAccountModalProps> = ({
   isOpen,
@@ -18,6 +26,7 @@ export const DinerAccountModal: React.FC<DinerAccountModalProps> = ({
   currentUser,
   onLogin,
   onLogout,
+  onRedeemReward,
   currentTable,
   tableNumber,
 }) => {
@@ -191,18 +200,79 @@ export const DinerAccountModal: React.FC<DinerAccountModalProps> = ({
                 </div>
               </div>
 
-              <div className="p-4 rounded-2xl bg-[#F5EFE6] dark:bg-stone-800/50 border border-stone-200 dark:border-stone-700 space-y-1.5">
+              <div className="p-4 rounded-2xl bg-[#F5EFE6] dark:bg-stone-800/50 border border-stone-200 dark:border-stone-700 space-y-2.5">
                 <div className="flex justify-between items-center">
                   <span className="text-xs font-bold text-stone-600 dark:text-stone-300 flex items-center gap-1.5">
                     <Award className="w-4 h-4 text-amber-600" /> Puntos Acumulados
                   </span>
-                  <span className="text-xl font-black text-[#9E3304] dark:text-amber-400">
+                  <span className="text-xl font-black text-[#9E3304] dark:text-amber-400 tabular-nums">
                     {currentUser.points} pts
                   </span>
                 </div>
-                <p className="text-[11px] text-stone-500 dark:text-stone-400">
-                  🎁 Equivalente a <strong>S/ {(currentUser.points / 10).toFixed(2)}</strong> de descuento o 1x Té Verde Jazmín gratis.
-                </p>
+                <div className="text-[11px] font-bold uppercase tracking-wider text-stone-500 dark:text-stone-400 pt-1">
+                  Canjea tus puntos en MISHIKO:
+                </div>
+                <div className="space-y-2 max-h-48 overflow-y-auto pr-1">
+                  {REWARD_OPTIONS.map((rw) => {
+                    const canRedeem = currentUser.points >= rw.points;
+                    const pct = Math.min(100, Math.round((currentUser.points / rw.points) * 100));
+                    return (
+                      <div
+                        key={rw.id}
+                        className={`p-2.5 rounded-xl border text-xs flex items-center justify-between gap-2 ${
+                          canRedeem
+                            ? 'bg-white dark:bg-stone-900 border-amber-400/60'
+                            : 'bg-white/60 dark:bg-stone-900/40 border-stone-200 dark:border-stone-700/60 opacity-85'
+                        }`}
+                      >
+                        <div className="min-w-0 flex-1 space-y-1">
+                          <div className="flex items-center gap-1.5">
+                            <span>{rw.emoji}</span>
+                            <span className="font-bold truncate text-[11px]">{rw.title}</span>
+                          </div>
+                          <div className="flex items-center gap-2">
+                            <div className="flex-1 h-1.5 rounded-full bg-stone-200 dark:bg-stone-700 overflow-hidden">
+                              <div
+                                className={`h-full rounded-full ${canRedeem ? 'bg-emerald-500' : 'bg-amber-500'}`}
+                                style={{ width: `${pct}%` }}
+                              />
+                            </div>
+                            <span className="text-[10px] font-mono font-bold text-stone-500 shrink-0">
+                              {rw.points} pts
+                            </span>
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          disabled={!canRedeem}
+                          onClick={() => {
+                            if (!canRedeem) return;
+                            const updated: DinerAccount = {
+                              ...currentUser,
+                              points: currentUser.points - rw.points,
+                            };
+                            localStorage.setItem('mishiko_diner_user', JSON.stringify(updated));
+                            onLogin(updated);
+                            onRedeemReward?.(rw.title, rw.points);
+                            setFeedback(`🎁 ¡Canjeaste "${rw.title}" por ${rw.points} pts!`);
+                          }}
+                          className={`px-2.5 py-1.5 rounded-lg text-[10px] font-extrabold shrink-0 transition-colors ${
+                            canRedeem
+                              ? 'bg-[#9E3304] hover:bg-[#822802] text-white shadow-sm'
+                              : 'bg-stone-200 dark:bg-stone-700 text-stone-400 cursor-not-allowed'
+                          }`}
+                        >
+                          {canRedeem ? 'Canjear' : `Faltan ${rw.points - currentUser.points}`}
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+                {feedback && (
+                  <div className="p-2 rounded-lg bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-300 dark:border-emerald-700 text-emerald-700 dark:text-emerald-300 text-[11px] font-bold">
+                    {feedback}
+                  </div>
+                )}
               </div>
 
               <button

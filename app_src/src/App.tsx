@@ -231,15 +231,6 @@ function MainApp() {
   const unreadAlertsCount = useMemo(() => alerts.filter((a) => a.unread).length, [alerts]);
   const [waitlistDishIds, setWaitlistDishIds] = useState<string[]>([]);
   const [michiConfig, setMichiConfig] = useState<MichiConfig>(INITIAL_MICHI_CONFIG);
-  const [michiGreeting, setMichiGreeting] = useState(
-    `¡Miau! Bienvenido a Mesa #${boot.initialTable}. ¿Qué vamos a disfrutar hoy?`,
-  );
-  const [operatorBadge, setOperatorBadge] = useState({
-    name: 'Chef Admin',
-    roleTitle: 'Gerente General',
-    stationId: 'TER-04',
-  });
-  const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [dinerUser, setDinerUser] = useState<DinerAccount | null>(() => {
     try {
       const saved = localStorage.getItem('mishiko_diner_user');
@@ -248,6 +239,30 @@ function MainApp() {
       return null;
     }
   });
+  const buildWelcomeGreeting = useCallback(
+    (user: DinerAccount | null, table: string) =>
+      user
+        ? `¡Miau! ¡Bienvenido, ${user.name.split(' ')[0]}, a Mesa #${table}! ¿Qué vamos a disfrutar hoy?`
+        : `¡Miau! Bienvenido a Mesa #${table}. ¿Qué vamos a disfrutar hoy?`,
+    [],
+  );
+  const [michiGreeting, setMichiGreeting] = useState(() => {
+    try {
+      const saved = localStorage.getItem('mishiko_diner_user');
+      const parsed = saved ? (JSON.parse(saved) as DinerAccount) : null;
+      return parsed
+        ? `¡Miau! ¡Bienvenido, ${parsed.name.split(' ')[0]}, a Mesa #${boot.initialTable}! ¿Qué vamos a disfrutar hoy?`
+        : `¡Miau! Bienvenido a Mesa #${boot.initialTable}. ¿Qué vamos a disfrutar hoy?`;
+    } catch {
+      return `¡Miau! Bienvenido a Mesa #${boot.initialTable}. ¿Qué vamos a disfrutar hoy?`;
+    }
+  });
+  const [operatorBadge, setOperatorBadge] = useState({
+    name: 'Chef Admin',
+    roleTitle: 'Gerente General',
+    stationId: 'TER-04',
+  });
+  const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [isAccountModalOpen, setIsAccountModalOpen] = useState(false);
   const [isMusicOn, setIsMusicOn] = useState(false);
 
@@ -259,11 +274,13 @@ function MainApp() {
 
   const handleDinerLogin = (acc: DinerAccount) => {
     setDinerUser(acc);
+    setMichiGreeting(buildWelcomeGreeting(acc, activeTableNumber));
     showToast(`¡Bienvenido, ${acc.name.split(' ')[0]}! Tienes ${acc.points} Puntos Mishiko.`);
   };
 
   const handleDinerLogout = () => {
     setDinerUser(null);
+    setMichiGreeting(buildWelcomeGreeting(null, activeTableNumber));
     showToast('Has cerrado sesión como comensal.');
   };
   const [isFullscreen, setIsFullscreen] = useState(false);
@@ -594,6 +611,24 @@ function MainApp() {
               return [incoming, ...prev];
             });
           } else if (event.data?.type === 'ORDER_PAID') {
+            const paidInfo = event.data;
+            const montoNum = Number(paidInfo.monto || 0);
+            setOrders((prev) =>
+              prev.map((o) =>
+                o.id === paidInfo.orderId || o.tableNumber === paidInfo.mesa
+                  ? { ...o, step: 5, statusLabel: 'Pagado ✅' }
+                  : o,
+              ),
+            );
+            setTables((prev) =>
+              prev.map((t) =>
+                t.number === paidInfo.mesa ? { ...t, status: 'libre', activeTotal: 0 } : t,
+              ),
+            );
+            ambientMusic.playPurchaseMelody();
+            showToast(
+              `✅ ¡Pagaste S/ ${montoNum.toFixed(2)} con ${String(paidInfo.metodo || 'Yape').toUpperCase()} en Mesa #${paidInfo.mesa}!`,
+            );
             refreshDinerCuenta();
             refreshAdminOperations();
           }
@@ -606,6 +641,58 @@ function MainApp() {
       bc?.close();
     };
   }, [activeTableNumber, authSession?.token, refreshAdminOperations, refreshDinerCuenta, showToast, syncMenuAndTables]);
+
+  // Sincronización automática cuando se confirma un pago en la pasarela móvil (misma pestaña o vía QR)
+  useEffect(() => {
+    const processLastPayment = () => {
+      try {
+        const raw = localStorage.getItem('mishiko_last_payment');
+        if (!raw) return;
+        const paid = JSON.parse(raw);
+        if (!paid || Date.now() - Number(paid.timestamp || 0) > 120000) return;
+        localStorage.removeItem('mishiko_last_payment');
+
+        const montoNum = Number(paid.monto || 0);
+        setOrders((prev) =>
+          prev.map((o) =>
+            o.id === paid.orderId || o.tableNumber === paid.mesa
+              ? { ...o, step: 5 }
+              : o,
+          ),
+        );
+        setTables((prev) =>
+          prev.map((t) =>
+            t.number === paid.mesa ? { ...t, status: 'libre', activeTotal: 0 } : t,
+          ),
+        );
+        setDinerTab('pedido');
+        ambientMusic.playPurchaseMelody();
+        showToast(
+          `✅ ¡Pagaste S/ ${montoNum.toFixed(2)} con ${String(paid.metodo || 'YAPE')} en Mesa #${paid.mesa}!`,
+        );
+
+        const storedUser = localStorage.getItem('mishiko_diner_user');
+        if (storedUser) {
+          const parsedUser: DinerAccount = JSON.parse(storedUser);
+          const earnedPts = Math.max(15, Math.round(montoNum));
+          const updatedUser = { ...parsedUser, points: parsedUser.points + earnedPts };
+          localStorage.setItem('mishiko_diner_user', JSON.stringify(updatedUser));
+          setDinerUser(updatedUser);
+        }
+      } catch {
+        // ignore storage parse error
+      }
+    };
+
+    processLastPayment();
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === 'mishiko_last_payment' && e.newValue) {
+        processLastPayment();
+      }
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, [showToast]);
 
   // Active order for the current diner table (prefer live backend open round)
   const activeDinerOrder = useMemo(() => {
@@ -1297,6 +1384,7 @@ function MainApp() {
               <MichiHubScreen
                 dishes={dishes}
                 tableNumber={activeTableNumber}
+                dinerName={dinerUser?.name}
                 config={michiConfig}
                 initialSubView={michiSubView}
                 activeOrder={activeDinerOrder}
@@ -1605,6 +1693,9 @@ function MainApp() {
         currentUser={dinerUser}
         onLogin={handleDinerLogin}
         onLogout={handleDinerLogout}
+        onRedeemReward={(rewardTitle, pointsCost) => {
+          showToast(`🎁 Canjeado: ${rewardTitle} (-${pointsCost} pts)`);
+        }}
         tableNumber={activeTableNumber}
       />
 

@@ -44,6 +44,7 @@ import { DishImage } from './DishImage';
 interface MichiHubScreenProps {
   dishes: Dish[];
   tableNumber: string;
+  dinerName?: string;
   config: MichiConfig;
   initialSubView?: 'voz' | 'apariencia' | 'gestos';
   activeOrder?: KitchenOrder;
@@ -85,6 +86,7 @@ const OUTFIT_OPTIONS: { outfit: MichiOutfit; subtitle: string }[] = [
 export const MichiHubScreen: React.FC<MichiHubScreenProps> = ({
   dishes,
   tableNumber,
+  dinerName,
   config,
   initialSubView = 'voz',
   activeOrder,
@@ -144,14 +146,16 @@ export const MichiHubScreen: React.FC<MichiHubScreenProps> = ({
   const [systemVoices, setSystemVoices] = useState<SpeechSynthesisVoice[]>([]);
   const [selectedVoiceName, setSelectedVoiceName] = useState<string>('');
 
+  const firstName = dinerName ? dinerName.split(' ')[0] : '';
+
   // Historial de conversación para que lo que hable el usuario SE QUEDE en pantalla
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>([
     {
       id: 'init-1',
       sender: 'michi',
       text: catGender === 'hembra'
-        ? `¡Hola! Soy ${config.name}, tu mesera virtual de MISHIKO 🐾. Estoy lista para atenderte en Mesa #${tableNumber}. Pregúntame qué comida está lista o qué se te antoja disfrutar hoy.`
-        : `¡Hola! Soy ${config.name}, tu mesero virtual de MISHIKO 🐱. Tócame para interactuar o habla por el micrófono para pedir o consultar el estado de tu comanda en Mesa #${tableNumber}.`,
+        ? `¡Hola${firstName ? `, ${firstName}` : ''}! Soy ${config.name}, tu mesera virtual de MISHIKO 🐾. Estoy lista para atenderte en Mesa #${tableNumber}. Pregúntame qué comida está lista o qué se te antoja disfrutar hoy.`
+        : `¡Hola${firstName ? `, ${firstName}` : ''}! Soy ${config.name}, tu mesero virtual de MISHIKO 🐱. Tócame para interactuar o habla por el micrófono para pedir o consultar el estado de tu comanda en Mesa #${tableNumber}.`,
       time: 'Ahora',
     },
   ]);
