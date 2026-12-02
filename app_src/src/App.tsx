@@ -1188,14 +1188,16 @@ function MainApp() {
                     <span>Crear Cuenta</span>
                   )}
                 </button>
-                <button
-                  type="button"
-                  onClick={() => openMichiTab('voz')}
-                  className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-[#9E3304] hover:bg-[#822802] text-white text-xs sm:text-sm font-normal min-h-[36px] whitespace-nowrap shrink-0 transition-colors"
-                >
-                  <PawPrint className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>Hablar con {michiConfig.name}</span>
-                </button>
+                {dinerTab !== 'michi' && (
+                  <button
+                    type="button"
+                    onClick={() => openMichiTab('voz')}
+                    className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-[#9E3304] hover:bg-[#822802] text-white text-xs sm:text-sm font-normal min-h-[36px] whitespace-nowrap shrink-0 transition-colors"
+                  >
+                    <PawPrint className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>Hablar con {michiConfig.name}</span>
+                  </button>
+                )}
               </div>
             </div>
           </header>

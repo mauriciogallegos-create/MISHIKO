@@ -962,9 +962,36 @@ export const MichiHubScreen: React.FC<MichiHubScreenProps> = ({
         activeRecRef.current = null;
 
         if (err === 'not-allowed' || err === 'service-not-allowed') {
-          setMicStatusMessage(
-            'Tu navegador bloqueó el micrófono directo. Toca el candado 🔒 arriba para permitirlo, o presiona "Dictar" y usa el micrófono 🎙️ de tu teclado.'
-          );
+          const ua = typeof navigator !== 'undefined' ? navigator.userAgent : '';
+          const isInAppWebView = /FBAN|FBAV|Instagram|WhatsApp|Line|MicroMessenger|\bwv\b/i.test(ua);
+          if (isInAppWebView) {
+            setMicStatusMessage(
+              'Abriste el enlace dentro de una app (como WhatsApp) que bloquea el micrófono. Toca los 3 puntos (⋮) arriba -> "Abrir en Chrome/Navegador", o usa el campo abajo con el micrófono 🎙️ de tu teclado.'
+            );
+          } else if (typeof navigator !== 'undefined' && navigator.permissions?.query) {
+            navigator.permissions
+              .query({ name: 'microphone' as PermissionName })
+              .then((res) => {
+                if (res.state === 'denied') {
+                  setMicStatusMessage(
+                    'El navegador tiene el micrófono bloqueado para este sitio. Toca el candado 🔒 o ajustes arriba -> Permisos -> Micrófono: Permitir, o usa el micrófono 🎙️ de tu teclado abajo.'
+                  );
+                } else {
+                  setMicStatusMessage(
+                    'Este celular o navegador no cuenta con el servicio de voz directa de Google (común en Huawei/Edge/Brave). ¡Usa el campo de abajo y toca el micrófono 🎙️ de tu teclado para hablarle a Michi!'
+                  );
+                }
+              })
+              .catch(() => {
+                setMicStatusMessage(
+                  'No se pudo activar el micrófono directo en este dispositivo. Toca abajo y usa el micrófono 🎙️ de tu teclado para hablarle a Michi.'
+                );
+              });
+          } else {
+            setMicStatusMessage(
+              'Tu navegador bloqueó el micrófono directo. Toca el candado 🔒 arriba para permitirlo, o presiona "Dictar" y usa el micrófono 🎙️ de tu teclado.'
+            );
+          }
         } else if (err === 'audio-capture') {
           setMicStatusMessage(
             'No se detectó micrófono disponible. Presiona "Dictar" para usar el teclado o escribe tu pedido abajo.'
@@ -1363,6 +1390,35 @@ export const MichiHubScreen: React.FC<MichiHubScreenProps> = ({
                     {ttsWarning}
                   </div>
                 )}
+
+                {/* Chat directo visible inmediatamente debajo del botón de voz */}
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    const value = chatInput.trim();
+                    if (!value) return;
+                    processUserInput(value);
+                    setChatInput('');
+                  }}
+                  className="flex items-center gap-2 pt-1"
+                >
+                  <input
+                    ref={textInputRef}
+                    type="text"
+                    value={chatInput}
+                    onChange={(e) => setChatInput(e.target.value)}
+                    aria-label={`Escribir o dictar mensaje para ${config.name}`}
+                    placeholder={`Escribe o dicta con el micro del teclado...`}
+                    className="flex-1 min-h-[44px] px-4 py-2.5 rounded-full border border-stone-300 dark:border-stone-700 bg-stone-50 dark:bg-stone-800 text-xs text-stone-900 dark:text-stone-100 focus:outline-none focus:ring-2 focus:ring-[#9E3304]"
+                  />
+                  <button
+                    type="submit"
+                    disabled={!chatInput.trim()}
+                    className="min-h-[44px] px-5 rounded-full bg-[#9E3304] hover:bg-[#822802] disabled:opacity-45 disabled:pointer-events-none text-xs font-semibold text-white transition-colors shrink-0"
+                  >
+                    Enviar
+                  </button>
+                </form>
               </div>
             </div>
 
@@ -1475,46 +1531,20 @@ export const MichiHubScreen: React.FC<MichiHubScreenProps> = ({
 
               {/* Botón de texto alternativo */}
               <div className="pt-2 border-t border-stone-100 dark:border-stone-800 flex items-center justify-between text-xs">
-                <span className="text-stone-400">¿Prefieres escribir?</span>
+                <span className="text-stone-400">¿Prefieres dictar o escribir arriba?</span>
                 <button
                   type="button"
-                  onClick={() => setShowKeyboardInput(!showKeyboardInput)}
+                  onClick={() => {
+                    setShowKeyboardInput(true);
+                    textInputRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                    setTimeout(() => textInputRef.current?.focus(), 200);
+                  }}
                   className="inline-flex items-center gap-1 font-semibold text-[#9E3304] dark:text-amber-400 hover:underline"
                 >
                   <Keyboard className="w-3.5 h-3.5" />
-                  <span>{showKeyboardInput ? 'Ocultar teclado' : 'Escribir con teclado'}</span>
+                  <span>Ir al cuadro de dictado</span>
                 </button>
               </div>
-
-              {showKeyboardInput && (
-                <form
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    const value = chatInput.trim();
-                    if (!value) return;
-                    processUserInput(value);
-                    setChatInput('');
-                  }}
-                  className="flex items-center gap-2 pt-1"
-                >
-                  <input
-                    ref={textInputRef}
-                    type="text"
-                    value={chatInput}
-                    onChange={(e) => setChatInput(e.target.value)}
-                    aria-label={`Escribir mensaje para ${config.name}`}
-                    placeholder="Escribe: ¿Qué comida está lista?, quiero 2 hamburguesas..."
-                    className="flex-1 min-h-[44px] px-4 py-2.5 rounded-full border border-stone-300 dark:border-stone-700 bg-stone-50 dark:bg-stone-800 text-xs text-stone-900 dark:text-stone-100 focus:outline-none focus:ring-2 focus:ring-[#9E3304]"
-                  />
-                  <button
-                    type="submit"
-                    disabled={!chatInput.trim()}
-                    className="min-h-[44px] px-5 rounded-full bg-[#9E3304] hover:bg-[#822802] disabled:opacity-45 disabled:pointer-events-none text-xs font-semibold text-white transition-colors shrink-0"
-                  >
-                    Enviar
-                  </button>
-                </form>
-              )}
             </div>
           </div>
 
