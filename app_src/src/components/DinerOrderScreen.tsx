@@ -944,14 +944,24 @@ export const DinerOrderScreen: React.FC<DinerOrderScreenProps> = ({
                 </div>
               </div>
 
-              <div className="border-t border-dashed border-stone-300 dark:border-stone-700 pt-3 flex flex-col items-center justify-center space-y-1.5 text-center">
+              <div className="border-t border-dashed border-stone-300 dark:border-stone-700 pt-3 flex flex-col items-center justify-center space-y-2 text-center">
                 <QRCodeImage
-                  value={`http://192.168.100.130:8080/#pago?mesa=${activeOrder.tableNumber}&orden=${encodeURIComponent(activeOrder.id)}&total=${totalAmount.toFixed(2)}&restaurante=${encodeURIComponent('MISHIKO Bistro')}`}
-                  size={100}
+                  value={`${typeof window !== 'undefined' ? window.location.origin : 'https://mishiko-2on9.vercel.app'}/#pago?mesa=${activeOrder.tableNumber}&orden=${encodeURIComponent(activeOrder.id)}&total=${totalAmount.toFixed(2)}&restaurante=${encodeURIComponent('MISHIKO Bistro')}`}
+                  size={112}
                 />
                 <div className="text-[10px] text-stone-500">
-                  Verificación QR: {activeOrder.verificationId}
+                  Escanea este QR para pagar · {activeOrder.verificationId}
                 </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setReceiptPreviewOpen(false);
+                    window.location.hash = `#pago?mesa=${activeOrder.tableNumber}&orden=${encodeURIComponent(activeOrder.id)}&total=${totalAmount.toFixed(2)}&restaurante=${encodeURIComponent('MISHIKO Bistro')}`;
+                  }}
+                  className="w-full py-2.5 px-3 rounded-xl bg-gradient-to-r from-[#742284] to-[#00A88F] text-white font-sans text-xs font-bold shadow hover:opacity-95 transition-opacity"
+                >
+                  📱 Abrir Pasarela de Pago Móvil (Yape / Plin)
+                </button>
               </div>
             </div>
 

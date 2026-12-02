@@ -52,6 +52,7 @@ interface MichiHubScreenProps {
   onAddParsedItemsToCart: (
     items: { dish: Dish; quantity: number; modifiers: DishModifier[] }[],
   ) => void;
+  onGoToOrder?: () => void;
 }
 
 interface ParsedMatch {
@@ -90,6 +91,7 @@ export const MichiHubScreen: React.FC<MichiHubScreenProps> = ({
   onUpdateConfig,
   onApplyGestureToMenu,
   onAddParsedItemsToCart,
+  onGoToOrder,
 }) => {
   const [subView, setSubView] = useState<'voz' | 'apariencia' | 'gestos'>(
     initialSubView,
@@ -389,7 +391,14 @@ export const MichiHubScreen: React.FC<MichiHubScreenProps> = ({
       // 3. Quitar viñetas, guiones y numeraciones de listas
       .replace(/^\s*[-•*]\s+/gm, '')
       .replace(/^\s*\d+\.\s+/gm, '')
-      // 4. Traducir símbolos para pronunciación natural en español
+      // 4. Traducir símbolos y evitar que las siglas en MAYÚSCULAS se deletreen letra por letra
+      .replace(/\bMISHIKO\b/g, 'Mishiko')
+      .replace(/\bKDS\b/g, 'cocina')
+      .replace(/\bQR\b/g, 'código QR')
+      .replace(/\bIGV\b/g, 'impuesto')
+      .replace(/\bVIP\b/g, 'especial')
+      .replace(/\bOS\b/g, '')
+      .replace(/\b([A-ZÁÉÍÓÚÑ]{4,})\b/g, (w) => w.charAt(0) + w.slice(1).toLowerCase())
       .replace(/Mesa\s*#0*(\d+)/gi, 'Mesa $1')
       .replace(/#ORD-?(\d+)/gi, 'orden $1')
       .replace(/#TK-?([A-Za-z0-9-]+)/gi, 'ticket $1')
@@ -807,18 +816,37 @@ export const MichiHubScreen: React.FC<MichiHubScreenProps> = ({
       return;
     }
 
-    // 5. Tomar y llevar el pedido
-    if (/(quiero|dame|agrega|pon|traeme|trae|comprar|ordenar|pido|lleva|comanda)/i.test(text)) {
+    // 5. Tomar y llevar el pedido (soporta "para llevar" y navega directo a Mi Pedido)
+    const wantsTakeout = /(para llevar|llevar|para casa)/i.test(text);
+    const wantsOrderScreen = /(mis pedidos|mi pedido|ver pedido|ir a mi pedido|llevame a)/i.test(text);
+
+    if (wantsOrderScreen && detectedMatches.length === 0) {
+      const resp = `¡Claro! Te llevo ahora mismo a la sección de Mi Pedido para revisar tu comanda y pagar 🧾`;
+      setAssistantReply(resp);
+      setMichiPose('listo');
+      speakLine(resp);
+      addChatMessage('michi', resp);
+      if (onGoToOrder) {
+        setTimeout(() => onGoToOrder(), 900);
+      }
+      return;
+    }
+
+    if (/(quiero|dame|agrega|pon|traeme|trae|comprar|ordenar|pido|lleva|comanda|para llevar)/i.test(text)) {
       if (detectedMatches.length > 0) {
         onAddParsedItemsToCart(detectedMatches);
         const nombres = detectedMatches.map((m) => `${m.quantity}x ${m.dish.name}`).join(', ');
+        const modoTxt = wantsTakeout ? ' (para llevar 🥡)' : ` para Mesa #${tableNumber}`;
         const resp = catGender === 'hembra'
-          ? `¡Anotado con cariño! He llevado ${nombres} a tu comanda para Mesa #${tableNumber} 💖 ¿Deseas pedir algo más?`
-          : `¡Anotado! He llevado ${nombres} a tu comanda para Mesa #${tableNumber} 👍 ¿Deseas pedir algo más?`;
+          ? `¡Anotado con cariño! He llevado ${nombres}${modoTxt} a tu pedido 💖 Te llevo a Mi Pedido ahora.`
+          : `¡Anotado! He llevado ${nombres}${modoTxt} a tu pedido 👍 Te llevo a Mi Pedido ahora.`;
         setAssistantReply(resp);
         setMichiPose('anotado');
         speakLine(resp);
         addChatMessage('michi', resp);
+        if (onGoToOrder) {
+          setTimeout(() => onGoToOrder(), 1400);
+        }
         return;
       }
     }
@@ -1370,21 +1398,46 @@ export const MichiHubScreen: React.FC<MichiHubScreenProps> = ({
                 </div>
               )}
 
-              {/* Escenario del Personaje (Tócame para interactuar) */}
+              {/* Escenario del Personaje con animación viva estilo mascota MISHIKO */}
+              <style>{`
+                @keyframes michiMascotFloat {
+                  0%, 100% { transform: translateY(0px) rotate(-1deg); }
+                  50% { transform: translateY(-9px) rotate(1.5deg); }
+                }
+                @keyframes michiSpeakWiggle {
+                  0%, 100% { transform: translateY(0px) scale(1) rotate(0deg); }
+                  25% { transform: translateY(-6px) scale(1.04) rotate(-2deg); }
+                  75% { transform: translateY(-4px) scale(1.03) rotate(2deg); }
+                }
+              `}</style>
               <button
                 type="button"
                 onClick={handleTouchMichi}
                 aria-label={`Interactuar con ${config.name}`}
                 className={`cursor-pointer my-4 inline-flex flex-col items-center bg-transparent border-0 p-2 rounded-[18px] transition-transform duration-300 select-none ${
-                  isJumping ? 'scale-105 -translate-y-2' : 'hover:scale-[1.02] active:scale-95'
+                  isJumping ? 'scale-110 -translate-y-3' : 'hover:scale-[1.03] active:scale-95'
                 }`}
                 title="¡Tócame para interactuar!"
               >
                 <div className="relative w-52 h-52 sm:w-64 sm:h-64 mx-auto flex items-center justify-center">
+                  <div
+                    className={`absolute inset-4 rounded-full blur-2xl pointer-events-none transition-colors duration-300 ${
+                      isListening
+                        ? 'bg-red-500/25 animate-pulse'
+                        : isSpeaking
+                          ? 'bg-amber-400/35 animate-pulse'
+                          : 'bg-amber-400/15'
+                    }`}
+                  />
                   <img
                     src={currentCatImage}
                     alt={`${config.name} interactivo`}
-                    className="w-full h-full object-contain apple-product-shadow"
+                    className="w-full h-full object-contain apple-product-shadow relative z-10"
+                    style={{
+                      animation: isSpeaking
+                        ? 'michiSpeakWiggle 0.65s ease-in-out infinite'
+                        : 'michiMascotFloat 3.4s ease-in-out infinite',
+                    }}
                   />
                 </div>
                 <span className="text-xs font-semibold text-[#6E6E73] dark:text-[#A1A1A6] mt-1">

@@ -1303,6 +1303,7 @@ function MainApp() {
                 onUpdateConfig={setMichiConfig}
                 onApplyGestureToMenu={handleApplyGestureToMenu}
                 onAddParsedItemsToCart={handleAddParsedItemsToCart}
+                onGoToOrder={() => setDinerTab('pedido')}
               />
             )}
           </main>
