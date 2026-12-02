@@ -301,63 +301,97 @@ export const MichiHubScreen: React.FC<MichiHubScreenProps> = ({
 
   const currentCatImage = getCatSprite(catGender, config.furColor, config.outfit, michiPose);
 
-  // Pure synchronous Spanish NLP parser matching dishes & modifiers from live menu
+  // Pure synchronous Spanish NLP parser matching exact dishes & quantities without duplicates
   const parseDishesFromText = (rawText: string, dishList: Dish[]): ParsedMatch[] => {
     if (!rawText) return [];
-    const text = rawText.toLowerCase();
-    const matches: ParsedMatch[] = [];
+    const text = rawText
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '');
     const availableDishes = dishList.filter((d) => d.available);
 
     const extractQtyBefore = (keywords: string[]): number => {
       for (const kw of keywords) {
         const idx = text.indexOf(kw);
         if (idx !== -1) {
-          const prefix = text.slice(Math.max(0, idx - 18), idx);
-          if (/\b(dos|2)\b/.test(prefix)) return 2;
-          if (/\b(tres|3)\b/.test(prefix)) return 3;
+          const prefix = text.slice(Math.max(0, idx - 32), idx);
+          if (/\b(seis|6)\b/.test(prefix)) return 6;
+          if (/\b(cinco|5)\b/.test(prefix)) return 5;
           if (/\b(cuatro|4)\b/.test(prefix)) return 4;
+          if (/\b(tres|3)\b/.test(prefix)) return 3;
+          if (/\b(dos|2)\b/.test(prefix)) return 2;
           return 1;
         }
       }
       return 0;
     };
 
-    for (const dish of availableDishes) {
-      const nameWords = dish.name
-        .toLowerCase()
-        .split(' ')
-        .filter((w) => w.length > 3 && w !== 'michi' && w !== 'mishiko');
-      let qty = 0;
+    const STOP_WORDS = new Set([
+      'para', 'llevar', 'plato', 'platos', 'unidad', 'unidades', 'caliente', 'frio',
+      'fria', 'dulce', 'salsa', 'arroz', 'pollo', 'cerdo', 'crema', 'vapor', 'michi',
+      'mishiko', 'clasico', 'doble', 'estilo', 'nocturno', 'fusion', 'artesanal', 'nikkei',
+    ]);
 
-      if (dish.id === 'dish-smash-doble' && /(hamburguesa|smash|burger)/.test(text)) {
-        qty = extractQtyBefore(['hamburguesa', 'smash', 'burger']) || 1;
-      } else if (dish.id === 'dish-limonada-hierbabuena' && /(limonada|hierbabuena)/.test(text)) {
-        qty = extractQtyBefore(['limonada', 'hierbabuena']) || 1;
-      } else if (dish.id === 'dish-ramen-criollo' && /ramen/.test(text)) {
-        qty = extractQtyBefore(['ramen']) || 1;
-      } else if (dish.id === 'dish-gyozas-cerdo' && /gyoza/.test(text)) {
-        qty = extractQtyBefore(['gyoza']) || 1;
-      } else if (dish.id === 'dish-pisco-dragon-sour' && /(pisco|sour|dragon)/.test(text)) {
-        qty = extractQtyBefore(['pisco', 'sour', 'dragon']) || 1;
-      } else if (dish.id === 'dish-papas-rusticas' && /papas/.test(text)) {
-        qty = extractQtyBefore(['papas']) || 1;
-      } else if (nameWords.some((w) => text.includes(w))) {
-        qty = extractQtyBefore(nameWords) || 1;
+    const norm = (s: string) =>
+      s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+
+    const matches: ParsedMatch[] = [];
+    const pickedFamilies = new Set<string>();
+
+    // Familias principales para evitar agregar 3 ramen o 3 onigiris al decir solo "ramen" u "onigiri"
+    const families: { key: string; regex: RegExp; defaultId: string; keywords: string[] }[] = [
+      { key: 'ramen', regex: /\bramen\b/, defaultId: 'dish-ramen-criollo', keywords: ['ramen'] },
+      { key: 'onigiri', regex: /\bonigir[ie]s?\b/, defaultId: 'dish-onigiri-salmon', keywords: ['onigiri', 'onigire', 'onigiris'] },
+      { key: 'maki', regex: /\bmakis?\b/, defaultId: 'dish-maki-acevichado', keywords: ['maki', 'makis'] },
+      { key: 'burger', regex: /\b(hamburguesa|smash|burger)\b/, defaultId: 'dish-smash-doble', keywords: ['hamburguesa', 'smash', 'burger'] },
+      { key: 'gyoza', regex: /\bgyozas?\b/, defaultId: 'dish-gyozas-cerdo', keywords: ['gyoza', 'gyozas'] },
+      { key: 'limonada', regex: /\b(limonada|hierbabuena)\b/, defaultId: 'dish-limonada-hierbabuena', keywords: ['limonada', 'hierbabuena'] },
+      { key: 'pisco', regex: /\b(pisco|dragon sour)\b/, defaultId: 'dish-pisco-dragon-sour', keywords: ['pisco', 'dragon sour'] },
+      { key: 'papas', regex: /\bpapas\b/, defaultId: 'dish-papas-rusticas', keywords: ['papas'] },
+      { key: 'takoyaki', regex: /\btakoyaki\b/, defaultId: 'dish-takoyaki-osaka', keywords: ['takoyaki'] },
+      { key: 'karaage', regex: /\bkaraage\b/, defaultId: 'dish-karaage-japones', keywords: ['karaage'] },
+      { key: 'godzilla', regex: /\bgodzilla\b/, defaultId: 'dish-combo-godzilla', keywords: ['godzilla'] },
+      { key: 'gaseosa', regex: /\b(gaseosa|ramune|soda)\b/, defaultId: 'dish-gaseosa-ramune', keywords: ['gaseosa', 'ramune', 'soda'] },
+      { key: 'chicha', regex: /\bchicha\b/, defaultId: 'dish-chicha-morada-mishiko', keywords: ['chicha'] },
+      { key: 'te', regex: /\b(te verde|jazmin)\b/, defaultId: 'dish-te-jazmin', keywords: ['te verde', 'jazmin'] },
+    ];
+
+    for (const fam of families) {
+      if (!fam.regex.test(text)) continue;
+      pickedFamilies.add(fam.key);
+      // Buscar si el usuario especificó una variante exacta dentro de la familia (ej. "ramen miso", "onigiri atun")
+      const familyDishes = availableDishes.filter((d) => {
+        const dn = norm(d.name);
+        return fam.keywords.some((k) => dn.includes(k)) || d.id === fam.defaultId;
+      });
+      let bestDish = familyDishes.find((d) => d.id === fam.defaultId) || familyDishes[0];
+      let bestScore = 0;
+      for (const fd of familyDishes) {
+        const words = norm(fd.name).split(/[^a-z0-9]+/).filter((w) => w.length > 3 && !STOP_WORDS.has(w));
+        const score = words.filter((w) => text.includes(w)).length;
+        if (score > bestScore) {
+          bestScore = score;
+          bestDish = fd;
+        }
       }
+      if (bestDish) {
+        const qty = extractQtyBefore(fam.keywords) || 1;
+        matches.push({ dish: bestDish, quantity: qty, modifiers: [] });
+      }
+    }
 
-      if (qty > 0) {
-        const mods = dish.modifiers.filter((m) => {
-          const ml = m.label.toLowerCase();
-          if (ml.includes('sin cebolla') && text.includes('sin cebolla')) return true;
-          if (ml.includes('extra queso') && text.includes('extra queso')) return true;
-          if (ml.includes('tocino') && text.includes('tocino')) return true;
-          if (ml.includes('muy fría') && (text.includes('fría') || text.includes('fria') || text.includes('hielo')))
-            return true;
-          if (ml.includes('sin azúcar') && (text.includes('sin azúcar') || text.includes('sin azucar')))
-            return true;
-          return false;
-        });
-        matches.push({ dish, quantity: qty, modifiers: mods });
+    // Buscar otros platos específicos que no pertenezcan a las familias ya detectadas
+    for (const dish of availableDishes) {
+      if (matches.some((m) => m.dish.id === dish.id)) continue;
+      const dn = norm(dish.name);
+      if (Array.from(pickedFamilies).some((fk) => dn.includes(fk))) continue;
+      const nameWords = dn
+        .split(/[^a-z0-9]+/)
+        .filter((w) => w.length > 4 && !STOP_WORDS.has(w));
+      const matchedWords = nameWords.filter((w) => text.includes(w));
+      if (matchedWords.length > 0 && (matchedWords.length >= 2 || nameWords.some((w) => w.length >= 6 && text.includes(w)))) {
+        const qty = extractQtyBefore(matchedWords) || 1;
+        matches.push({ dish, quantity: qty, modifiers: [] });
       }
     }
 

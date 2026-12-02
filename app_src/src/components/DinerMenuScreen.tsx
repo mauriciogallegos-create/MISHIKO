@@ -155,7 +155,7 @@ export const DinerMenuScreen: React.FC<DinerMenuScreenProps> = ({
           }
         `}</style>
 
-        <div className="relative w-full max-w-[1440px] mx-auto">
+        <div className="relative w-full max-w-[1360px] mx-auto px-2 sm:px-6 py-2">
           <img
             key={themeMode}
             src={
@@ -166,19 +166,9 @@ export const DinerMenuScreen: React.FC<DinerMenuScreenProps> = ({
                   : './assets/banners/banner_claro.jpg'
             }
             alt={`MISHIKO - La carta de Michi (${themeMode})`}
-            className="w-full h-[180px] sm:h-[260px] md:h-[320px] lg:h-[360px] object-cover object-center transition-opacity duration-500"
+            className="w-full h-auto max-h-[320px] object-contain mx-auto rounded-2xl transition-opacity duration-500"
             style={{ animation: 'mishikoBannerBreath 7s ease-in-out infinite' }}
           />
-
-          {/* Selector de Tema interactivo sobre el banner */}
-          <div className="absolute top-3 right-3 sm:top-5 sm:right-6 z-20">
-            <ThemeSelector theme={themeMode} onChange={onChangeTheme} compact />
-          </div>
-
-          {/* Indicador de Mesa en móvil */}
-          <div className="sm:hidden absolute bottom-2.5 left-3 z-20 px-2.5 py-1 rounded-full bg-black/70 text-white text-[10px] font-bold backdrop-blur-sm">
-            Mesa #{tableNumber} · Carta en vivo
-          </div>
         </div>
       </section>
 
@@ -236,7 +226,7 @@ export const DinerMenuScreen: React.FC<DinerMenuScreenProps> = ({
           <img
             src="./assets/banners/banner_pasen_mesa.jpg"
             alt="MISHIKO ¡Pasen a la mesa! Makis al centro, palillos en mano"
-            className="w-full h-[155px] sm:h-[210px] md:h-[245px] object-cover object-center transition-transform duration-700 group-hover:scale-[1.03]"
+            className="w-full h-auto max-h-[320px] object-contain mx-auto transition-transform duration-700 group-hover:scale-[1.02]"
             style={{ animation: 'mishikoBannerBreath 6.5s ease-in-out infinite' }}
           />
         </button>
